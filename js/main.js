@@ -1,22 +1,393 @@
-$(function(){
+// Moon background rendered through a WebGL fragment shader.
+// Each link drives its own distortion of the image; with no link active a
+// gentle "breathing" drift runs. On touch devices (no hover) the link effects
+// fire on press, and a faint ambient cycle through them runs while idle.
+(function () {
+  'use strict';
 
-   //cover background image until it's fully loaded
-   $('<img/>').attr('src', './img/moon.jpg').load(function() {
-     $(this).remove();
-     $(".bgcover").fadeOut({duration: 3000, easing:"easeInOutCubic"});
-   });
+  var IMG_SRC = 'img/moon.jpg';
+  var IMG_W = 1920, IMG_H = 1280;
+  var MOON = [0.824, 0.379]; // moon centre in image uv (y up)
+  var MODES = 7;             // 0 = idle, 1..6 = links in page order
+  var MAX_PIXELS = 2.0e6;    // render-buffer cap, keeps 4K/5K screens cheap
+  var MAX_DPR = 1.5;
 
-   var bgcolors = ["#ECFFFF","#9ECE00","#0099E9","#F8F301","#D30069","#ac33f2"];
+  var cover = document.querySelector('.bgcover');
+  function reveal() { if (cover) cover.classList.add('loaded'); }
 
-   $("a").hover(function(){
-   	 
-   	 i = $("a").index($(this));
+  var reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  var noHover = matchMedia('(hover: none)');
 
-   	 $(".noise").css({display:"block"}).addClass("over");
-   	 $(".bgcover2").css({backgroundColor: bgcolors[i]}).addClass("over");
+  var VERT = [
+    'attribute vec2 aPos;',
+    'varying vec2 vUv;',
+    'void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'
+  ].join('\n');
 
-   },function(){
-   	 $(".noise, .bgcover2").removeClass("over");
-   });
+  var FRAG = [
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+    'precision highp float;',
+    '#else',
+    'precision mediump float;',
+    '#endif',
+    'uniform sampler2D uTex;',
+    'uniform vec2 uRes;',
+    'uniform vec2 uImg;',
+    'uniform vec2 uPtr;',   // effect origin, screen uv (y up)
+    'uniform vec2 uMoon;',  // moon centre, screen uv
+    'uniform float uTime;',
+    'uniform float uW[7];',
+    'varying vec2 vUv;',
 
-});
+    // background-size: cover; background-position: center right
+    'vec2 coverUv(vec2 s){',
+    '  float sa = uRes.x / uRes.y, ia = uImg.x / uImg.y;',
+    '  vec2 uv = s;',
+    '  if (sa > ia) { float f = ia / sa; uv.y = 0.5 + (s.y - 0.5) * f; }',
+    '  else { float f = sa / ia; uv.x = 1.0 - f + s.x * f; }',
+    '  uv = 1.0 - abs(1.0 - mod(uv, 2.0));', // mirror instead of smearing edges
+    '  return vec2(uv.x, 1.0 - uv.y);',
+    '}',
+    'vec3 tex(vec2 s){ return texture2D(uTex, coverUv(s)).rgb; }',
+    'float hash(float n){ return fract(sin(n * 12.9898) * 43758.5453); }',
+    'float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+
+    'void main(){',
+    '  vec2 s = vUv;',
+    '  vec2 A = vec2(uRes.x / uRes.y, 1.0);',
+    '  float t = uTime;',
+    '  vec2 off = vec2(0.0);',
+    '  vec3 add = vec3(0.0);',
+    '  float ca = 0.0, grain = 0.0;',
+    '  float w;',
+
+    // 0 idle: slow liquid drift
+    '  w = uW[0];',
+    '  if (w > 0.001) {',
+    '    vec2 q = s * A;',
+    '    off += w * 0.0045 * vec2(',
+    '      sin(q.y * 3.1 + t * 0.35) + sin(q.x * 1.7 + q.y * 2.3 - t * 0.21),',
+    '      cos(q.x * 2.6 + t * 0.28) + sin(q.y * 1.9 + q.x * 1.3 + t * 0.17));',
+    '  }',
+
+    // 1 HealthLearn: heartbeat from the moon, lub-dub pulse + shockwave
+    '  w = uW[1];',
+    '  if (w > 0.001) {',
+    '    float ph = fract(t * 1.05);',
+    '    float b = exp(-pow((ph - 0.03) * 20.0, 2.0)) + 0.7 * exp(-pow((ph - 0.24) * 20.0, 2.0));',
+    '    vec2 d = (s - uMoon) * A; float r = length(d);',
+    '    off -= w * b * 0.05 * (s - uMoon) * exp(-r * 1.2);',
+    '    float ring = exp(-pow((r - ph * 1.8) * 9.0, 2.0)) * (1.0 - ph);',
+    '    off -= w * ring * 0.03 * (d / (r + 1e-4)) / A;',
+    '    add += w * vec3(0.45, 0.03, 0.08) * (b * 0.45 + ring * 0.5) * exp(-r * 0.9);',
+    '  }',
+
+    // 2 Branch and Merge: bands split apart and merge back
+    '  w = uW[2];',
+    '  if (w > 0.001) {',
+    '    float band = floor(s.y * 22.0);',
+    '    float h = hash(band + 3.0);',
+    '    float split = sin(t * 1.6 + h * 9.0);',
+    '    float amt = smoothstep(0.0, 1.0, abs(split));',
+    '    off.x += w * (h - 0.5) * 0.14 * amt * sign(split);',
+    '    ca += w * 0.006 * amt;',
+    '    float edge = smoothstep(0.9, 1.0, fract(s.y * 22.0)) * amt;',
+    '    add += w * vec3(0.62, 0.81, 0.0) * 0.12 * edge;',
+    '  }',
+
+    // 3 Crazysauce: film-reel swirl, colour fringing, grain and flicker
+    '  w = uW[3];',
+    '  if (w > 0.001) {',
+    '    vec2 d = (s - uMoon) * A; float r = length(d);',
+    '    float a = w * 3.2 * exp(-r * r * 9.0) * sin(t * 0.9 + 0.9);',
+    '    float c = cos(a), sn = sin(a);',
+    '    vec2 rd = vec2(c * d.x - sn * d.y, sn * d.x + c * d.y);',
+    '    off += (rd - d) / A;',
+    '    off += w * 0.002 * vec2(hash(floor(t * 18.0)) - 0.5, hash(floor(t * 18.0) + 7.0) - 0.5);',
+    '    ca += w * 0.012;',
+    '    grain += w * 0.10;',
+    '    add += w * vec3(0.0, 0.6, 0.91) * 0.05 * hash(floor(t * 24.0));',
+    '  }',
+
+    // 4 Keef Le Beef: waveform warp + bass-kick zoom
+    '  w = uW[4];',
+    '  if (w > 0.001) {',
+    '    float kick = exp(-fract(t * 2.0) * 6.0);',
+    '    float wave = sin(s.x * 14.0 - t * 5.0) * 0.6 + sin(s.x * 37.0 + t * 9.0) * 0.25 + sin(s.x * 83.0 - t * 13.0) * 0.15;',
+    '    off.y += w * wave * 0.022 * (0.35 + kick);',
+    '    off -= w * (s - 0.5) * 0.035 * kick;',
+    '    add += w * vec3(0.97, 0.95, 0.0) * 0.07 * kick;',
+    '  }',
+
+    // 5 Travel Map: magnifying lens + topographic contours (applied after sampling)
+    '  float contour = uW[5];',
+    '  if (contour > 0.001) {',
+    '    vec2 d = (s - uPtr) * A;',
+    '    float lens = contour * 0.4 * exp(-dot(d, d) * 10.0);',
+    '    off -= (s - uPtr) * lens;',
+    '  }',
+
+    // 6 Email: water ripples spreading from the pointer
+    '  w = uW[6];',
+    '  if (w > 0.001) {',
+    '    vec2 d = (s - uPtr) * A; float r = length(d);',
+    '    float wv = sin(r * 55.0 - t * 9.0) * exp(-r * 2.5);',
+    '    off += w * (d / (r + 1e-4)) / A * wv * 0.02;',
+    '    add += w * vec3(0.67, 0.2, 0.95) * 0.1 * max(wv, 0.0);',
+    '  }',
+
+    '  vec2 p = s + off;',
+    '  vec3 col;',
+    '  if (ca > 0.0005) {',
+    '    vec2 cv = vec2(ca, ca * 0.3);',
+    '    col = vec3(tex(p + cv).r, tex(p).g, tex(p - cv).b);',
+    '  } else {',
+    '    col = tex(p);',
+    '  }',
+    '  if (contour > 0.001) {',
+    '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
+    '    float c = abs(fract(lum * 16.0 - t * 0.12) - 0.5);',
+    '    float line = smoothstep(0.08, 0.0, c) * smoothstep(0.12, 0.3, lum);',
+    '    col = mix(col, vec3(0.95, 0.25, 0.6), line * contour * 0.55);',
+    '  }',
+    '  col += add;',
+    '  if (grain > 0.001) col += grain * (hash2(gl_FragCoord.xy + fract(t * 7.0) * 100.0) - 0.5);',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  var canvas = document.createElement('canvas');
+  canvas.className = 'fx';
+  canvas.setAttribute('aria-hidden', 'true');
+
+  var gl, prog, tex, loc = {}, image = null;
+  var weights = new Float32Array(MODES);
+  var targets = new Float32Array(MODES);
+  var ptr = [MOON[0], 0.5], ptrTarget = [MOON[0], 0.5];
+  var moonScreen = [0.8, 0.4];
+  var quality = 1, frameAvg = 16, frameCount = 0, oddFrame = false;
+  var active = -1, touchTimer = 0, last = 0, raf = 0, dirty = true;
+
+  function makeGL() {
+    var opts = { antialias: false, depth: false, stencil: false, alpha: false,
+                 premultipliedAlpha: false, powerPreference: 'low-power' };
+    return canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+  }
+
+  function compile(type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  }
+
+  function setup() {
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    var aPos = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW'].forEach(function (n) {
+      loc[n] = gl.getUniformLocation(prog, n);
+    });
+
+    tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(loc.uTex, 0);
+    gl.uniform2f(loc.uImg, IMG_W, IMG_H);
+    if (image) upload();
+  }
+
+  function upload() {
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
+  }
+
+  function resize() {
+    var w = innerWidth, h = innerHeight;
+    var dpr = Math.min(devicePixelRatio || 1, MAX_DPR) * quality;
+    var scale = Math.min(dpr, Math.sqrt(MAX_PIXELS / (w * h)));
+    var bw = Math.max(1, Math.round(w * scale)), bh = Math.max(1, Math.round(h * scale));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw; canvas.height = bh;
+    }
+    if (gl) {
+      gl.viewport(0, 0, bw, bh);
+      gl.uniform2f(loc.uRes, bw, bh);
+    }
+    // Where the moon lands on screen under cover / center-right positioning.
+    var sa = w / h, ia = IMG_W / IMG_H;
+    if (sa > ia) {
+      var f = ia / sa;
+      moonScreen = [MOON[0], (MOON[1] - 0.5) / f + 0.5];
+    } else {
+      var g = sa / ia;
+      moonScreen = [(MOON[0] - 1 + g) / g, MOON[1]];
+    }
+    if (active < 0) ptrTarget = moonScreen.slice();
+    dirty = true;
+    kick();
+  }
+
+  function toUv(x, y) { return [x / innerWidth, 1 - y / innerHeight]; }
+
+  function ambientTargets(t) {
+    // Phones: slowly cycle faint versions of each link's effect.
+    var slot = Math.floor(t / 6), phase = (t / 6) - slot;
+    var mode = 1 + (slot % (MODES - 1));
+    var env = Math.sin(Math.min(phase / 0.85, 1) * Math.PI);
+    targets[mode] = 0.3 * env;
+  }
+
+  function frame(now) {
+    raf = 0;
+    var dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
+    last = now;
+    var t = (now / 1000) % 3600;
+    var still = reduceMotion.matches;
+
+    for (var i = 1; i < MODES; i++) targets[i] = i === active ? 1 : 0;
+    if (active < 0 && noHover.matches && !still) ambientTargets(t);
+
+    var k = 1 - Math.exp(-dt * 7);
+    var maxOther = 0, moving = false;
+    for (i = 1; i < MODES; i++) {
+      weights[i] += (targets[i] - weights[i]) * k;
+      if (Math.abs(targets[i] - weights[i]) < 1e-3) weights[i] = targets[i];
+      else moving = true;
+      if (weights[i] > maxOther) maxOther = weights[i];
+    }
+    weights[0] = still ? 0 : 1 - 0.7 * maxOther;
+
+    var kp = 1 - Math.exp(-dt * 9);
+    ptr[0] += (ptrTarget[0] - ptr[0]) * kp;
+    ptr[1] += (ptrTarget[1] - ptr[1]) * kp;
+    if (Math.abs(ptrTarget[0] - ptr[0]) + Math.abs(ptrTarget[1] - ptr[1]) > 1e-4) moving = true;
+
+    var busy = maxOther > 0;
+    // Idle drift is slow, so it only needs ~30fps; skip alternate frames.
+    oddFrame = !oddFrame;
+    if (busy || moving || dirty || (!still && !oddFrame)) {
+      dirty = false;
+      gl.uniform1f(loc.uTime, t);
+      gl.uniform2f(loc.uPtr, ptr[0], ptr[1]);
+      gl.uniform2f(loc.uMoon, moonScreen[0], moonScreen[1]);
+      gl.uniform1fv(loc.uW, weights);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // Adaptive resolution: if we're well under 30fps, render fewer pixels.
+    frameAvg += (dt * 1000 - frameAvg) * 0.05;
+    if (++frameCount > 90 && frameAvg > 40 && quality > 0.5) {
+      quality = Math.max(0.5, quality * 0.8);
+      frameCount = 0; frameAvg = 16;
+      resize();
+    }
+
+    if (!still || busy || moving) kick();
+  }
+
+  function kick() {
+    if (!raf && gl && image && !document.hidden) raf = requestAnimationFrame(frame);
+  }
+
+  function setActive(i, x, y) {
+    clearTimeout(touchTimer);
+    active = i;
+    if (x != null) ptrTarget = toUv(x, y);
+    kick();
+  }
+
+  function clearActive(i) {
+    if (i == null || active === i) {
+      active = -1;
+      ptrTarget = moonScreen.slice();
+      kick();
+    }
+  }
+
+  function bindLinks() {
+    var links = document.querySelectorAll('.center a');
+    Array.prototype.forEach.call(links, function (a, n) {
+      var mode = Math.min(n + 1, MODES - 1);
+      a.addEventListener('pointerenter', function (e) {
+        if (e.pointerType !== 'touch') setActive(mode, e.clientX, e.clientY);
+      });
+      a.addEventListener('pointerleave', function (e) {
+        if (e.pointerType !== 'touch') clearActive(mode);
+      });
+      a.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'touch') setActive(mode, e.clientX, e.clientY);
+      });
+      var release = function (e) {
+        if (e.pointerType !== 'touch') return;
+        clearTimeout(touchTimer);
+        touchTimer = setTimeout(function () { clearActive(mode); }, 1200);
+      };
+      a.addEventListener('pointerup', release);
+      a.addEventListener('pointercancel', release);
+      a.addEventListener('focus', function () {
+        var kb = true;
+        try { kb = a.matches(':focus-visible'); } catch (err) {}
+        if (!kb) return;
+        var r = a.getBoundingClientRect();
+        setActive(mode, r.left + r.width / 2, r.top + r.height / 2);
+      });
+      a.addEventListener('blur', function () { clearActive(mode); });
+    });
+    addEventListener('pointermove', function (e) {
+      if (active >= 0 && e.pointerType !== 'touch') ptrTarget = toUv(e.clientX, e.clientY);
+    }, { passive: true });
+  }
+
+  function start() {
+    gl = makeGL();
+    if (!gl) { reveal(); return; } // CSS background stays as the fallback
+    try { setup(); } catch (err) { reveal(); return; }
+
+    document.body.insertBefore(canvas, document.body.firstChild);
+    canvas.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      try { setup(); resize(); } catch (err) { canvas.remove(); }
+    });
+
+    addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', kick);
+    if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', kick);
+    bindLinks();
+    resize();
+
+    var img = new Image();
+    img.onload = function () {
+      image = img;
+      upload();
+      dirty = true;
+      canvas.classList.add('ready');
+      reveal();
+      kick();
+    };
+    img.onerror = reveal;
+    img.src = IMG_SRC;
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

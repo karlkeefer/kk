@@ -18,55 +18,42 @@ html, body {
   color: white;
 }
 
-/* line 21, ../sass/style.scss */
+/* WebGL background (js/main.js); the body background is the fallback */
+.fx {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.fx.ready {
+  opacity: 1;
+}
+
+/* covers the background until the image has loaded, then fades out */
 .bgcover {
   background: #010818;
-  position: absolute;
+  position: fixed;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 3000ms cubic-bezier(0.645, 0.045, 0.355, 1);
 }
-
-/* line 28, ../sass/style.scss */
-.bgcover2 {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  filter: progid:DXImageTransform.Microsoft.Alpha(Opacity=0);
+.bgcover.loaded {
   opacity: 0;
-  -webkit-transition: all 300ms ease;
-  -moz-transition: all 300ms ease;
-  -o-transition: all 300ms ease;
-  transition: all 300ms ease;
-}
-/* line 35, ../sass/style.scss */
-.bgcover2.over {
-  filter: progid:DXImageTransform.Microsoft.Alpha(Opacity=20);
-  opacity: 0.2;
-}
-
-/* line 40, ../sass/style.scss */
-.noise {
-  display: none;
-  background: url("../img/crazy.gif") repeat;
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  filter: progid:DXImageTransform.Microsoft.Alpha(Opacity=0);
-  opacity: 0;
-  -webkit-transition: opacity 300ms ease;
-  -moz-transition: opacity 300ms ease;
-  -o-transition: opacity 300ms ease;
-  transition: opacity 300ms ease;
-}
-/* line 49, ../sass/style.scss */
-.noise.over {
-  filter: progid:DXImageTransform.Microsoft.Alpha(Opacity=5);
-  opacity: 0.05;
 }
 
 /* line 54, ../sass/style.scss */
 .center {
   display: block;
+  z-index: 2;
   width: 650px;
   position: absolute;
   top: 10%;
@@ -91,11 +78,11 @@ a h3 {
   transition: all 300ms ease;
 }
 /* line 73, ../sass/style.scss */
-a:hover {
+a:hover, a:focus-visible, a:active {
   color: white;
 }
 /* line 76, ../sass/style.scss */
-a:hover h3 {
+a:hover h3, a:focus-visible h3, a:active h3 {
   padding-left: 10px;
 }
 /* line 81, ../sass/style.scss */
@@ -121,6 +108,16 @@ h3 {
 /* line 98, ../sass/style.scss */
 p {
   margin: 20px 0 0 11px;
+}
+
+a:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgcover {
+    transition-duration: 600ms;
+  }
 }
 
 /*responsive!*/
