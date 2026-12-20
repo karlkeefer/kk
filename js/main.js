@@ -39,6 +39,11 @@
     'uniform vec2 uPtr;',   // effect origin, screen uv (y up)
     'uniform vec2 uMoon;',  // moon centre, screen uv
     'uniform float uTime;',
+    'uniform sampler2D uGlyph;',
+    'uniform float uMoonR;',  // moon radius, screen heights
+    'uniform float uBuild;',  // seconds since the wireframe started
+    'uniform vec4 uLabU;',
+    'uniform float uLabFlip;', // 1 = no room on the right: labels go left    // label widths in atlas u
     'uniform vec2 uEnv;',     // envelope centre, screen uv
     'uniform float uEnvSize;',
     'uniform float uW[7];',
@@ -57,6 +62,23 @@
     'float hash(float n){ return fract(sin(n * 12.9898) * 43758.5453); }',
     'float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
 
+    'float line1(float v, float c, float px){ return 1.0 - smoothstep(0.5, 1.5, abs(v - c) * px); }',
+    // one row of the label atlas, typed out over time with a block cursor
+    'float label(vec2 q, vec2 a, float row, float uw, float tt, inout float bx){',
+    '  if (tt <= 0.0) return 0.0;',
+    '  float h = 0.22;',
+    '  vec2 l = (q - a) / vec2(h * uw * 8.0, h);',
+    '  vec2 pad = vec2(0.06 / (uw * 8.0), 0.12);',
+    '  vec2 e = max(-l - pad, l - vec2(1.0, 1.0) - pad);',
+    '  bx = max(bx, step(max(e.x, e.y), 0.0) * clamp(tt * 4.0, 0.0, 1.0));',
+    '  if (l.x < 0.0 || l.y < 0.0 || l.x > 1.08 || l.y > 1.0) return 0.0;',
+    '  float typed = tt * 22.0 / (uw * 512.0 / 24.0);',      // ~22 chars/sec
+    '  float cur = step(abs(l.x - min(typed, 1.0) - 0.03), 0.03) * step(0.15, l.y) * step(l.y, 0.85)',
+    '              * step(0.5, fract(tt * 2.5)) * step(tt, 4.0);',
+    '  if (l.x > 1.0) return cur;',
+    '  float gl = texture2D(uGlyph, vec2(l.x * uw, (row + 1.0 - l.y) * 0.25)).a;',
+    '  return max(gl * step(l.x, typed), cur);',
+    '}',
     'float star(vec2 q, vec2 c, float i, float px){',
     '  vec2 d = (q - c) * px;',                                 // buffer pixels
     '  float r2 = dot(d, d);',
@@ -104,17 +126,52 @@
     '    add += w * vec3(0.16, 0.01, 0.03) * (b * 0.45 + ring * 0.35) * exp(-r * 0.9);',
     '  }',
 
-    // 2 Branch and Merge: bands split apart and merge back
+    // 2 Branch and Merge: the moon gets modelled, editor style. Selection
+    // brackets, then the outline, then latitude/longitude wireframe draw
+    // themselves in, and little code labels type out around it.
+    '  float wire = 0.0, glyph = 0.0, gbox = 0.0;',
     '  w = uW[2];',
     '  if (w > 0.001) {',
-    '    float band = floor(s.y * 22.0);',
-    '    float h = hash(band + 3.0);',
-    '    float split = sin(t * 1.6 + h * 9.0);',
-    '    float amt = smoothstep(0.0, 1.0, abs(split));',
-    '    off.x += w * (h - 0.5) * 0.14 * amt * sign(split);',
-    '    ca += w * 0.006 * amt;',
-    '    float edge = smoothstep(0.9, 1.0, fract(s.y * 22.0)) * amt;',
-    '    add += w * vec3(0.62, 0.81, 0.0) * 0.12 * edge;',
+    '    float b = uBuild;',
+    '    vec2 q = (s - uMoon) * A / uMoonR;',          // unit-sphere space
+    '    float px = uRes.y * uMoonR;',                  // buffer px per unit
+    '    float rr = length(q);',
+    '    float lw = 0.0;',
+    // corner brackets
+    '    vec2 aq = abs(q);',
+    '    float br = max(line1(aq.y, 1.3, px) * step(1.05, aq.x) * step(aq.x, 1.3),',
+    '                   line1(aq.x, 1.3, px) * step(1.05, aq.y) * step(aq.y, 1.3));',
+    '    lw += br * clamp(b / 0.3, 0.0, 1.0);',
+    // outline, swept round
+    '    float ang = atan(q.y, q.x) / 6.2832 + 0.5;',
+    '    lw += line1(rr, 1.0, px) * step(ang, clamp((b - 0.25) / 0.6, 0.0, 1.0));',
+    // radius dimension line
+    '    lw += 0.6 * line1(q.y, 0.0, px) * step(0.0, q.x) * step(q.x, clamp((b - 0.5) / 0.4, 0.0, 1.0) * 1.35)',
+    '          * step(0.5, fract(q.x * 12.0));',
+    '    if (rr < 1.0) {',
+    '      float z = sqrt(1.0 - rr * rr);',
+    // latitudes, each drawn left to right in turn
+    '      float lat = asin(clamp(q.y, -1.0, 1.0));',
+    '      float st = 0.3927;',                           // pi/8
+    '      float k = floor(lat / st + 0.5);',
+    '      float dl = abs(lat - k * st) * cos(lat) * px;',
+    '      float prog = clamp((b - 0.9 - (k + 3.0) * 0.12) / 0.45, 0.0, 1.0);',
+    '      lw += 0.8 * (1.0 - smoothstep(0.5, 1.5, dl)) * step((q.x / max(cos(lat), 0.05)) * 0.5 + 0.5, prog);',
+    // longitudes, slowly rotating, fade in last
+    '      float lon = atan(q.x, z) + t * 0.25;',
+    '      float sl = 0.5236;',                           // pi/6
+    '      float dn = abs(lon - floor(lon / sl + 0.5) * sl) * z * px;',
+    '      lw += 0.8 * (1.0 - smoothstep(0.5, 1.5, dn)) * smoothstep(0.0, 0.2, z) * clamp((b - 2.0) / 0.8, 0.0, 1.0);',
+    '    }',
+    // code labels typing out
+    '    float g = 0.0, bx = 0.0;',
+    '    g += label(q, vec2(-1.3, 1.42), 0.0, uLabU.x, b - 0.4, bx);',
+    '    g += label(q, vec2(mix(1.45, -1.45 - 0.22 * uLabU.y * 8.0, uLabFlip), 0.06), 1.0, uLabU.y, b - 0.9, bx);',
+    '    g += label(q, vec2(-1.3, -1.6), 2.0, uLabU.z, b - 1.6, bx);',
+    '    g += label(q, vec2(mix(1.45, -1.45 - 0.22 * uLabU.w * 8.0, uLabFlip), -0.94), 3.0, uLabU.w, b - 2.4, bx);',
+    '    wire = w * min(lw, 1.0) * 1.8;',
+    '    glyph = w * g * 2.6;',
+    '    gbox = w * bx * 1.8;',
     '  }',
 
     // 3 Crazysauce: projector gate. Frame weave with the odd slip, lamp
@@ -184,6 +241,9 @@
     '  } else {',
     '    col = tex(p);',
     '  }',
+    '  col = mix(col, vec3(0.55, 0.85, 1.0), clamp(wire, 0.0, 0.75));',
+    '  col = mix(col, vec3(0.02, 0.04, 0.09), clamp(gbox, 0.0, 0.6));',
+    '  col = mix(col, vec3(0.6, 0.88, 1.0), clamp(glyph, 0.0, 0.9));',
     '  if (contour > 0.001) {',
     '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
     '    float c = abs(fract(lum * 16.0 - t * 0.12) - 0.5);',
@@ -206,7 +266,10 @@
   var targets = new Float32Array(MODES);
   var ptr = [MOON[0], 0.5], ptrTarget = [MOON[0], 0.5];
   var moonScreen = [0.8, 0.4], envScreen = [0.65, 0.65];
-  var ENV_SIZE = 0.075; // envelope scale, in screen heights
+  var ENV_SIZE = 0.075;
+  var MOON_R = 131 / IMG_H; // moon radius, image heights
+  var LABELS = ['<Moon />', 'r: 1737.4 km', 'orbit(t) { \u2026 }', '// TODO: land'];
+  var moonR = MOON_R, buildStart = 0, wasBuilding = false; // envelope scale, in screen heights
   var quality = 1, frameAvg = 16, frameCount = 0, oddFrame = false;
   var active = -1, touchTimer = 0, last = 0, raf = 0, dirty = true;
 
@@ -239,7 +302,8 @@
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW', 'uEnv', 'uEnvSize'].forEach(function (n) {
+    ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW', 'uEnv', 'uEnvSize',
+     'uGlyph', 'uMoonR', 'uBuild', 'uLabU', 'uLabFlip'].forEach(function (n) {
       loc[n] = gl.getUniformLocation(prog, n);
     });
 
@@ -251,7 +315,34 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.uniform1i(loc.uTex, 0);
     gl.uniform2f(loc.uImg, IMG_W, IMG_H);
+    makeGlyphs();
     if (image) upload();
+  }
+
+  // Code labels for the wireframe, drawn once into a 4-row alpha atlas.
+  function makeGlyphs() {
+    var c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    var x = c.getContext('2d');
+    x.font = '40px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    x.fillStyle = '#fff';
+    x.textBaseline = 'middle';
+    var u = LABELS.map(function (txt, i) {
+      x.fillText(txt, 0, i * 64 + 32);
+      return Math.min(1, x.measureText(txt).width / 512);
+    });
+    var gt = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, gt);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(loc.uGlyph, 1);
+    gl.uniform4f(loc.uLabU, u[0], u[1], u[2], u[3]);
   }
 
   function upload() {
@@ -276,9 +367,11 @@
     if (sa > ia) {
       var f = ia / sa;
       moonScreen = [MOON[0], (MOON[1] - 0.5) / f + 0.5];
+      moonR = MOON_R / f;
     } else {
       var g = sa / ia;
       moonScreen = [(MOON[0] - 1 + g) / g, MOON[1]];
+      moonR = MOON_R;
     }
     // Envelope constellation: dark sky up and to the left of the moon.
     // In portrait the text fills that area, so use the open sky top right.
@@ -286,6 +379,8 @@
       [Math.min(0.85, Math.max(0.2, moonScreen[0] - 0.26 / sa)),
        Math.min(0.85, moonScreen[1] + 0.28)];
     if (active < 0) ptrTarget = moonScreen.slice();
+    // Resizing clears the canvas: redraw now so it never flashes black.
+    if (gl && image && !gl.isContextLost()) draw(performance.now());
     dirty = true;
     kick();
   }
@@ -300,6 +395,20 @@
     targets[mode] = AMBIENT_STRENGTH * env;
   }
 
+  function draw(now) {
+    var t = (now / 1000) % 3600;
+    gl.uniform1f(loc.uTime, t);
+    gl.uniform2f(loc.uPtr, ptr[0], ptr[1]);
+    gl.uniform2f(loc.uMoon, moonScreen[0], moonScreen[1]);
+    gl.uniform2f(loc.uEnv, envScreen[0], envScreen[1]);
+    gl.uniform1f(loc.uEnvSize, ENV_SIZE);
+    gl.uniform1fv(loc.uW, weights);
+    gl.uniform1f(loc.uMoonR, moonR);
+    gl.uniform1f(loc.uLabFlip, moonScreen[0] + 2.6 * moonR / (innerWidth / innerHeight) > 0.98 ? 1 : 0);
+    gl.uniform1f(loc.uBuild, (now - buildStart) / 1000);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   function frame(now) {
     raf = 0;
     var dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
@@ -309,6 +418,10 @@
 
     for (var i = 1; i < MODES; i++) targets[i] = i === active ? HOVER_STRENGTH : 0;
     if (active < 0 && noHover.matches && !still) ambientTargets(t);
+    // Restart the wireframe build each time Branch and Merge comes on.
+    var building = targets[2] > 0;
+    if (building && !wasBuilding && weights[2] < 0.02) buildStart = now;
+    wasBuilding = building;
 
     var k = 1 - Math.exp(-dt * 7);
     var maxOther = 0, moving = false;
@@ -330,13 +443,7 @@
     oddFrame = !oddFrame;
     if (busy || moving || dirty || (!still && !oddFrame)) {
       dirty = false;
-      gl.uniform1f(loc.uTime, t);
-      gl.uniform2f(loc.uPtr, ptr[0], ptr[1]);
-      gl.uniform2f(loc.uMoon, moonScreen[0], moonScreen[1]);
-      gl.uniform2f(loc.uEnv, envScreen[0], envScreen[1]);
-      gl.uniform1f(loc.uEnvSize, ENV_SIZE);
-      gl.uniform1fv(loc.uW, weights);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draw(now);
     }
 
     // Adaptive resolution: if we're well under 30fps, render fewer pixels.
