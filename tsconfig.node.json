@@ -1,0 +1,9 @@
+{
+  // Tests, build configs and e2e specs: run in Node (unit tests may use jsdom).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts"],
+  "exclude": []
+}
