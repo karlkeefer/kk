@@ -73,7 +73,10 @@
     'float star(vec2 q, vec2 c, float i, float px){',
     '  vec2 d = (q - c) * px * (900.0 / uRes.y);',             // ~css pixels at 900 tall
     '  float r2 = dot(d, d);',
-    '  float tw = 0.55 + 0.45 * sin(uTime * (1.3 + i * 0.37) + i * 7.1);',
+    // twinkle: each star swells on its own 3.5-7 s cycle, with a light
+    // shimmer on top so it scintillates rather than blinks
+    '  float tw = 0.62 + 0.3 * sin(uTime * (0.9 + 0.9 * fract(i * 0.618)) + i * 7.1)',
+    '           + 0.08 * sin(uTime * (2.6 + fract(i * 0.381)) + i * 3.3);',
     '  float core = exp(-r2 / 5.0);',
     '  float halo = 0.14 * exp(-sqrt(r2) / 10.0);',
     '  float spike = 0.2 * (exp(-abs(d.y) * 0.9 - abs(d.x) / 14.0) + exp(-abs(d.x) * 0.9 - abs(d.y) / 14.0));',
@@ -128,12 +131,19 @@
     '    float px = uRes.y * uMoonR;',                  // buffer px per unit
     '    float rr = length(q);',
     '    float lw = 0.0;',
-    '    vec2 aq = abs(q);',
-    '    float br = max(line1(aq.y, 1.3, px) * step(1.05, aq.x) * step(aq.x, 1.3),',
-    '                   line1(aq.x, 1.3, px) * step(1.05, aq.y) * step(aq.y, 1.3));',
-    '    lw += br * clamp(b / 0.3, 0.0, 1.0);',
+    // Reticle locks on: the brackets close in from wide and blink twice as
+    // they lock (done by ~0.6 s, before any moon lines start), then drift
+    // back out as the effect fades on release.
+    '    float lk = 1.0 - clamp(b / 0.35, 0.0, 1.0);',
+    '    float bs = 1.0 + 0.18 * lk * lk * lk + 0.12 * (1.0 - clamp(w / 0.3, 0.0, 1.0));',
+    '    float bl = step(0.4, b) * step(b, 0.46) + step(0.52, b) * step(b, 0.58);',
+    '    vec2 aq = abs(q) / bs;',
+    '    float bpx = px * bs;',
+    '    float br = max(line1(aq.y, 1.3, bpx) * step(1.05, aq.x) * step(aq.x, 1.3),',
+    '                   line1(aq.x, 1.3, bpx) * step(1.05, aq.y) * step(aq.y, 1.3));',
+    '    lw += br * clamp(b / 0.12, 0.0, 1.0) * (1.0 - 0.75 * bl);',
     '    float ang = atan(q.y, q.x) / 6.2832 + 0.5;',
-    '    lw += line1(rr, 1.0, px) * step(ang, clamp((b - 0.25) / 0.6, 0.0, 1.0));',
+    '    lw += line1(rr, 1.0, px) * step(ang, clamp((b - 0.65) / 0.6, 0.0, 1.0));',
     '    if (rr < 0.995) {',
     '      vec2 e = vec2(1.0 / px, 0.0);',
     '      vec2 g0 = sphLL(q), gx = sphLL(q + e.xy), gy = sphLL(q + e.yx);',
@@ -145,13 +155,29 @@
     '      float st = 0.3927;',                           // pi/8 between lines
     '      vec2 dd = abs(g0 - floor(g0 / st + 0.5) * st) / gr;',   // px to nearest line
     '      float edge = smoothstep(0.995, 0.9, rr);',
-    '      float latP = clamp((b - 0.9) / 0.9, 0.0, 1.0);',
-    '      float lonP = clamp((b - 1.6) / 0.9, 0.0, 1.0);',
+    // each line starts a beat after the one before: parallels north to
+    // south, then meridians in one sweep from the left limb to the right
+    '      vec2 li = floor(g0 / st + 0.5);',              // nearest line's index
+    '      float latP = clamp((b - 1.3 - 0.1 * (3.0 - li.x)) / 0.7, 0.0, 1.0);',
+    '      float lonP = clamp((b - 1.9 - 0.07 * clamp(li.y + 5.0, 0.0, 10.0)) / 0.7, 0.0, 1.0);',
     '      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.x)) * step(g0.y / 6.2832 + 0.5, latP)',
     '            * step(abs(g0.x), 1.4);',
     '      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.y)) * step(0.5 - g0.x / 3.1416, lonP)',
     '            * step(abs(g0.x), 1.19);',                // meridians stop at the polar ring
     '    }',
+    // A very faint rain of dot-matrix glyphs over the whole image: columns
+    // fall at their own speeds, each glyph flips now and then.
+    '    float cpx = 16.0 * uRes.y / 900.0;',              // cell, ~16 css px
+    '    vec2 gc = floor(gl_FragCoord.xy / cpx);',
+    '    vec2 gf = fract(gl_FragCoord.xy / cpx);',
+    '    float hc = hash2(vec2(gc.x, 3.7));',
+    '    float rain = fract((gc.y + t * (3.0 + 5.0 * hc)) / (18.0 + 14.0 * hc) + hc);',
+    '    rain = pow(1.0 - rain, 5.0);',                    // bright head, fading trail above
+    '    vec2 gd = floor(gf * vec2(5.0, 7.0)) - 1.0;',      // 3x5 dots inside a margin
+    '    float inG = step(0.0, gd.x) * step(gd.x, 2.0) * step(0.0, gd.y) * step(gd.y, 4.0);',
+    '    float gid = floor(t * (0.5 + 2.0 * hash2(gc + 9.1)) + hash2(gc) * 10.0);',
+    '    float gon = step(0.45, hash2(gc * 1.7 + gd * 0.37 + fract(gid * 0.137) * 50.0));',
+    '    add += w * vec3(0.35, 1.0, 0.55) * 0.09 * rain * inG * gon;',
     '    wire = w * min(lw, 1.0) * 1.5;',
     '  }',
 
@@ -178,7 +204,7 @@
     // 4 Keef Le Beef: waveform warp + bass-kick zoom
     '  w = uW[4];',
     '  if (w > 0.001) {',
-    '    float kick = exp(-fract(t * 2.0) * 6.0);',
+    '    float kick = exp(-fract(t * 1.8) * 6.0);',          // 108 bpm, matches BEAT_HZ
     '    float wave = sin(s.x * 14.0 - t * 5.0) * 0.6 + sin(s.x * 37.0 + t * 9.0) * 0.25 + sin(s.x * 83.0 - t * 13.0) * 0.15;',
     '    off.y += w * wave * 0.011 * (0.35 + kick);',
     '    off -= w * (s - 0.5) * 0.017 * kick;',
@@ -192,7 +218,7 @@
     // of them sit on an envelope's corners and flap point, joined by lines
     // faint enough to notice only on a second look.
     '  w = uW[6];',
-    '  if (w > 0.001) {',
+    '  {',
     '    vec2 q = (s - uEnv) * A / uEnvSize;',          // envelope space
     '    q = vec2(0.978 * q.x + 0.208 * q.y, -0.208 * q.x + 0.978 * q.y);',  // tilt ~12 deg
     '    float px = uRes.y * uEnvSize;',                  // buffer px per unit
@@ -202,9 +228,9 @@
     '    sky += star(q, vec2( 0.7, -0.45), 3.0, px);',
     '    sky += star(q, vec2(-0.7, -0.45), 4.0, px);',
     '    sky += star(q, vec2( 0.0, -0.02), 5.0, px) * 0.8;',
-    '    sky += star(q, vec2(-1.9,  1.1), 6.0, px) * 0.6;',  // decoys
-    '    sky += star(q, vec2( 1.6, -1.3), 7.0, px) * 0.5;',
-    '    sky += star(q, vec2(-1.3, -1.6), 8.0, px) * 0.4;',
+    '    sky += star(q, vec2(-1.3,  0.8), 6.0, px) * 0.6;',  // decoys
+    '    sky += star(q, vec2( 1.2, -0.9), 7.0, px) * 0.5;',
+    '    sky += star(q, vec2(-0.9, -1.1), 8.0, px) * 0.4;',
     '    float ln = 0.0;',
     '    ln += seg(q, vec2(-0.7, 0.45), vec2(0.7, 0.45), px);',
     '    ln += seg(q, vec2(0.7, 0.45), vec2(0.7, -0.45), px);',
@@ -212,14 +238,19 @@
     '    ln += seg(q, vec2(-0.7, -0.45), vec2(-0.7, 0.45), px);',
     '    ln += seg(q, vec2(-0.7, 0.45), vec2(0.0, -0.02), px);',
     '    ln += seg(q, vec2(0.7, 0.45), vec2(0.0, -0.02), px);',
-    '    add += w * vec3(0.85, 0.9, 1.0) * (sky * 2.2 + min(ln, 1.0) * 0.1);',
-    // a sparse field of fainter stars across the rest of the sky
-    '    vec2 qs = s * A / 0.075;',
+    // at rest these are just more faint field stars; on hover they
+    // brighten and the faint envelope lines join them
+    '    add += vec3(0.85, 0.9, 1.0) * (sky * (0.08 + 2.2 * w) + w * min(ln, 1.0) * 0.1);',
+    '  }',
+    // A sparse field of faint stars across the rest of the sky. Always
+    // there, barely; it brightens with the constellation on Email hover.
+    '  {',
+    '    vec2 qs = s * A / 0.12;',
     '    vec2 cell = floor(qs);',
     '    float h = hash2(cell);',
-    '    if (h > 0.72) {',
+    '    if (h > 0.86) {',
     '      vec2 sp = cell + 0.2 + 0.6 * vec2(hash2(cell + 1.3), hash2(cell + 7.7));',
-    '      field = w * (0.3 + 0.9 * hash2(cell + 4.1)) * star(qs, sp, h * 40.0, uRes.y * 0.075) * 0.7;',
+    '      field = (0.08 + 0.7 * uW[6]) * (0.3 + 0.9 * hash2(cell + 4.1)) * star(qs, sp, h * 40.0, uRes.y * 0.12);',
     '    }',
     '  }',
 
@@ -255,9 +286,9 @@
   var targets = new Float32Array(MODES);
   var ptr = [MOON[0], 0.5], ptrTarget = [MOON[0], 0.5];
   var moonScreen = [0.8, 0.4], envScreen = [0.65, 0.65];
-  var ENV_SIZE = 0.075;
+  var envSize = 0.2;       // envelope scale, in screen heights
   var MOON_R = 131 / IMG_H; // moon radius, image heights
-  var moonR = MOON_R, buildStart = 0, wasBuilding = false; // envelope scale, in screen heights
+  var moonR = MOON_R, buildStart = 0, wasBuilding = false; // moon radius, in screen heights
   var quality = 1, frameAvg = 16, frameCount = 0, oddFrame = false;
   var active = -1, touchTimer = 0, last = 0, raf = 0, dirty = true;
 
@@ -334,11 +365,13 @@
       moonScreen = [(MOON[0] - 1 + g) / g, MOON[1]];
       moonR = MOON_R;
     }
-    // Envelope constellation: dark sky up and to the left of the moon.
-    // In portrait the text fills that area, so use the open sky top right.
-    envScreen = sa < 1 ? [0.78, 0.9] :
-      [Math.min(0.85, Math.max(0.2, moonScreen[0] - 0.26 / sa)),
-       Math.min(0.85, moonScreen[1] + 0.28)];
+    // Envelope constellation: large, in the dark sky up and to the left of
+    // the moon. In portrait the text fills that area, so use the open sky
+    // between the text and the moon, smaller to fit the narrow screen.
+    envSize = sa < 1 ? 0.11 : 0.2;
+    envScreen = sa < 1 ? [0.66, 0.67] :
+      [Math.min(0.8, Math.max(0.25, moonScreen[0] - 0.22 / sa)),
+       Math.min(0.8, moonScreen[1] + 0.32)];
     if (active < 0) ptrTarget = moonScreen.slice();
     // Resizing clears the canvas: redraw now so it never flashes black.
     if (gl && image && !gl.isContextLost()) draw(performance.now());
@@ -362,11 +395,111 @@
     gl.uniform2f(loc.uPtr, ptr[0], ptr[1]);
     gl.uniform2f(loc.uMoon, moonScreen[0], moonScreen[1]);
     gl.uniform2f(loc.uEnv, envScreen[0], envScreen[1]);
-    gl.uniform1f(loc.uEnvSize, ENV_SIZE);
+    gl.uniform1f(loc.uEnvSize, envSize);
     gl.uniform1fv(loc.uW, weights);
     gl.uniform1f(loc.uMoonR, moonR);
     gl.uniform1f(loc.uBuild, (now - buildStart) / 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // Keef Le Beef: a quiet synthesized beat on the shader's pulse.
+  // Browsers only allow sound after a click or key press, so the audio
+  // context is unlocked on the first one; hovering before that stays silent.
+  var BEAT_HZ = 1.8;       // 108 bpm; the shader's kick uses the same rate
+  var audio = null, nextKick = 0, kickStart = 0, firstKick = 0, noise = null;
+  function unlockAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audio) audio = new AC();
+    if (audio.state === 'suspended') audio.resume();
+  }
+  addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+  addEventListener('keydown', unlockAudio, true);
+
+  // One voice: a pitch-dropping oscillator with a fast attack, decaying out.
+  function voice(at, type, f0, f1, vol, len) {
+    var o = audio.createOscillator(), g = audio.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, at);
+    o.frequency.exponentialRampToValueAtTime(f1, at + len * 0.4);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g);
+    g.connect(audio.destination);
+    o.start(at);
+    o.stop(at + len + 0.05);
+  }
+
+  // A deep sine body, plus an overtone and a soft click so laptop and phone
+  // speakers (which can't play much below ~100 Hz) still carry the beat.
+  function thump(at, vol) {
+    voice(at, 'sine', 110, 45, vol, 0.4);
+    voice(at, 'triangle', 220, 90, vol * 0.45, 0.2);
+    voice(at, 'sine', 1400, 300, vol * 0.12, 0.03);
+  }
+
+  // Filtered white noise with a fast attack: the body of hats and snares.
+  function hiss(at, type, freq, q, vol, len) {
+    if (!noise) {
+      noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+      var d = noise.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    var src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+    src.buffer = noise;
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    src.connect(f);
+    f.connect(g);
+    g.connect(audio.destination);
+    src.start(at, Math.random() * 0.5);
+    src.stop(at + len + 0.05);
+  }
+
+  function hat(at, vol) { hiss(at, 'highpass', 7500, 0.7, vol, 0.05); }
+
+  function snare(at, vol) {
+    hiss(at, 'bandpass', 1800, 0.8, vol, 0.16);
+    voice(at, 'triangle', 200, 150, vol * 0.5, 0.1);
+  }
+
+  // The shader kicks when t * BEAT_HZ crosses a whole number; t is rAF time in
+  // seconds, so schedule thumps a little ahead on that same grid.
+  function scheduleKicks(now) {
+    // A visitor who already clicked or tapped the page can be heard from hover.
+    if (active === 4 && !audio && navigator.userActivation && navigator.userActivation.hasBeenActive) unlockAudio();
+    if (active !== 4 || !audio || audio.state !== 'running') { nextKick = 0; return; }
+    var sec = now / 1000;
+    var lat = audio.outputLatency || audio.baseLatency || 0;
+    var beat = 1 / BEAT_HZ;
+    var k = nextKick > sec ? nextKick : Math.ceil(sec * BEAT_HZ) * beat;
+    if (!nextKick) { kickStart = sec; firstKick = k; }   // a new hover begins
+    for (; k < sec + 0.15; k += beat) {
+      // Each hover starts near silent and swells to full over ~2.5 s, so the
+      // sound never startles anyone.
+      var sw = Math.min(1, (k - kickStart) / 2.5);
+      var vol = 0.11 * Math.max(0.01, sw * sw);
+      var at = audio.currentTime + (k - sec) - lat;
+      if (at <= audio.currentTime) continue;
+      thump(at, vol);
+      // Boots-n-cats: off-beat hats join after one bar, then a snare
+      // on beats 2 and 4 from the third bar; each enters clearly audible and
+      // settles to full over a couple of beats.
+      var n = Math.round((k - firstKick) * BEAT_HZ);    // beat count since hover
+      if (n >= 4) {
+        var hv = 0.065 * Math.min(1, 0.6 + (n - 4) * 0.2);
+        // last off-beat of each bar is a quick triplet roll of three hats
+        if (n % 4 === 3) for (var r = 0; r < 3; r++) hat(at + beat / 2 + r * beat / 6, hv * (0.75 + 0.125 * r));
+        else hat(at + beat / 2, hv);
+      }
+      if (n >= 8 && n % 2) snare(at, 0.095 * Math.min(1, 0.7 + (n - 9) * 0.15));
+    }
+    nextKick = k;
   }
 
   function frame(now) {
@@ -392,6 +525,7 @@
       if (weights[i] > maxOther) maxOther = weights[i];
     }
     weights[0] = still ? 0 : 1 - 0.7 * maxOther / HOVER_STRENGTH;
+    scheduleKicks(now);
 
     var kp = 1 - Math.exp(-dt * 9);
     ptr[0] += (ptrTarget[0] - ptr[0]) * kp;
