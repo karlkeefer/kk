@@ -25,7 +25,12 @@ function start(): void {
     console.warn('Moon shader unavailable; using the plain background.', err);
     return reveal();
   }
-  new Background(renderer).start(reveal);
+  try {
+    new Background(renderer).start(reveal);
+  } catch (err) {
+    console.warn('Moon background failed to start; using the plain background.', err);
+    reveal();
+  }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

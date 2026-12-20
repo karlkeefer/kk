@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
+declare global {
+  interface Window {
+    /** Run `n` animation frames on the virtual clock. */
+    __step(n: number): void;
+  }
+}
+
 /** Collect console errors and uncaught exceptions on the page. */
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -10,7 +17,52 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
-/** The page loads fonts from Google; keep tests offline and deterministic. */
+/**
+ * Replace the frame clock with a virtual one: animation frames run only when
+ * the test calls `__step`, each 1/60 s apart. Frames are then deterministic
+ * however slow the machine is.
+ */
+async function useVirtualClock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let now = 5000;
+    let queue: [number, FrameRequestCallback][] = [];
+    let nextId = 0;
+    performance.now = () => now;
+    window.requestAnimationFrame = (cb) => {
+      queue.push([++nextId, cb]);
+      return nextId;
+    };
+    window.cancelAnimationFrame = (id) => {
+      queue = queue.filter(([i]) => i !== id);
+    };
+    window.__step = (n) => {
+      for (let i = 0; i < n; i++) {
+        now += 1000 / 60;
+        const due = queue;
+        queue = [];
+        for (const [, cb] of due) cb(now);
+      }
+    };
+  });
+}
+
+const step = (page: Page, frames: number) => page.evaluate((n) => window.__step(n), frames);
+
+/** The canvas as shown, with the CSS fade-in of the page finished. */
+async function frame(page: Page): Promise<string> {
+  const png = await page.locator('canvas.fx.ready').screenshot({ animations: 'disabled' });
+  return png.toString('base64');
+}
+
+/** Load the page on the virtual clock, with the pointer parked off the links. */
+async function load(page: Page): Promise<void> {
+  await useVirtualClock(page);
+  await page.goto('/');
+  await expect(page.locator('canvas.fx.ready')).toHaveCount(1);
+  await page.mouse.move(5, 5);
+}
+
+/** The page loads fonts from Google; keep tests offline. */
 test.beforeEach(async ({ page }) => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, body: '' }));
 });
@@ -25,56 +77,62 @@ test('renders the moon shader and reveals the page', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('animates the idle drift', async ({ page }) => {
+  await load(page);
+  await step(page, 60);
+  const a = await frame(page);
+  await step(page, 60);
+  expect(await frame(page)).not.toEqual(a);
+});
+
 test.describe('with reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
   test('holds still until a link is hovered, then animates its effect', async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto('/');
-    const canvas = page.locator('canvas.fx.ready');
-    await expect(canvas).toHaveCount(1);
-    await page.mouse.move(5, 5);
+    await load(page);
 
-    // With reduced motion and no link active the render loop stops, so
-    // successive frames are identical.
-    await page.waitForTimeout(500);
-    const still = await canvas.screenshot();
-    await page.waitForTimeout(300);
-    expect(await canvas.screenshot()).toEqual(still);
+    // With no link active the render loop stops, so the frame holds.
+    await step(page, 120);
+    const still = await frame(page);
+    await step(page, 60);
+    expect(await frame(page)).toEqual(still);
 
     await page.getByRole('link', { name: 'Crazysauce' }).hover();
-    await page.waitForTimeout(600);
-    const hovered = await canvas.screenshot();
+    await step(page, 30);
+    const hovered = await frame(page);
     expect(hovered).not.toEqual(still);
+    await step(page, 30);
+    expect(await frame(page)).not.toEqual(hovered); // the effect animates
 
-    // Leaving the link settles back to the still frame's look.
+    // Leaving the link fades the effect out, then the frame holds again.
     await page.mouse.move(5, 5);
-    await page.waitForTimeout(1500);
-    const settled = await canvas.screenshot();
-    await page.waitForTimeout(300);
-    expect(await canvas.screenshot()).toEqual(settled);
+    await step(page, 300);
+    const settled = await frame(page);
+    await step(page, 60);
+    expect(await frame(page)).toEqual(settled);
     expect(errors).toEqual([]);
   });
 });
 
 test('shows a different effect for every link', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/');
-  const canvas = page.locator('canvas.fx.ready');
-  await expect(canvas).toHaveCount(1);
-  await page.mouse.move(5, 5);
-  await page.waitForTimeout(500);
-  const shots = [await canvas.screenshot()];
-  for (const link of await page.locator('.center a[data-fx]').all()) {
-    await link.hover();
-    await page.waitForTimeout(700);
-    shots.push(await canvas.screenshot());
-    await page.mouse.move(5, 5);
-    await page.waitForTimeout(1200);
+  // Each link is hovered on a fresh page for the same number of frames, so
+  // the shader time matches and only the effect can make frames differ.
+  const frames: string[] = [];
+  const shoot = async (link?: string) => {
+    await load(page);
+    if (link) await page.locator(`a[data-fx="${link}"]`).hover();
+    await step(page, 90);
+    frames.push(await frame(page));
+  };
+  await shoot();
+  await shoot(); // the same view twice gives the same frame
+  expect(frames[1]).toEqual(frames[0]);
+  frames.pop();
+  for (const fx of ['health-learn', 'branch-and-merge', 'crazysauce', 'keef-le-beef', 'travel-map', 'email']) {
+    await shoot(fx);
   }
-  // Every hovered frame differs from the idle frame and from each other.
-  const unique = new Set(shots.map((s) => s.toString('base64')));
-  expect(unique.size).toBe(shots.length);
+  expect(new Set(frames).size).toBe(frames.length);
 });
 
 test('falls back to the plain CSS background without WebGL', async ({ page }) => {

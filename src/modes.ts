@@ -28,5 +28,6 @@ export const LINK_MODES: Readonly<Record<string, LinkMode>> = {
 };
 
 export function linkMode(fx: string | undefined): LinkMode | undefined {
-  return fx !== undefined && Object.hasOwn(LINK_MODES, fx) ? LINK_MODES[fx] : undefined;
+  // hasOwnProperty, not Object.hasOwn: the latter is missing before Safari 15.4.
+  return fx !== undefined && Object.prototype.hasOwnProperty.call(LINK_MODES, fx) ? LINK_MODES[fx] : undefined;
 }
