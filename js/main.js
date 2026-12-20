@@ -61,7 +61,7 @@
     '  float t = uTime;',
     '  vec2 off = vec2(0.0);',
     '  vec3 add = vec3(0.0);',
-    '  float ca = 0.0, grain = 0.0;',
+    '  float ca = 0.0, grain = 0.0, gain = 1.0, vig = 0.0;',
     '  float w;',
 
     // 0 idle: slow liquid drift
@@ -80,11 +80,11 @@
     '    float b1 = (ph - 0.03) * 20.0, b2 = (ph - 0.24) * 20.0;',
     '    float b = exp(-b1 * b1) + 0.7 * exp(-b2 * b2);',
     '    vec2 d = (s - uMoon) * A; float r = length(d);',
-    '    off -= w * b * 0.05 * (s - uMoon) * exp(-r * 1.2);',
+    '    off -= w * b * 0.018 * (s - uMoon) * exp(-r * 1.2);',
     '    float rr = (r - ph * 1.8) * 9.0;',
     '    float ring = exp(-rr * rr) * (1.0 - ph);',
-    '    off -= w * ring * 0.03 * (d / (r + 1e-4)) / A;',
-    '    add += w * vec3(0.45, 0.03, 0.08) * (b * 0.45 + ring * 0.5) * exp(-r * 0.9);',
+    '    off -= w * ring * 0.01 * (d / (r + 1e-4)) / A;',
+    '    add += w * vec3(0.16, 0.01, 0.03) * (b * 0.45 + ring * 0.35) * exp(-r * 0.9);',
     '  }',
 
     // 2 Branch and Merge: bands split apart and merge back
@@ -100,18 +100,24 @@
     '    add += w * vec3(0.62, 0.81, 0.0) * 0.12 * edge;',
     '  }',
 
-    // 3 Crazysauce: film-reel swirl, colour fringing, grain and flicker
+    // 3 Crazysauce: projector gate. Frame weave with the odd slip, lamp
+    // flicker + vignette, rare scratches, grain. Kept faint: it is full screen.
     '  w = uW[3];',
     '  if (w > 0.001) {',
-    '    vec2 d = (s - uMoon) * A; float r = length(d);',
-    '    float a = w * 3.2 * exp(-r * r * 9.0) * sin(t * 0.9 + 0.9);',
-    '    float c = cos(a), sn = sin(a);',
-    '    vec2 rd = vec2(c * d.x - sn * d.y, sn * d.x + c * d.y);',
-    '    off += (rd - d) / A;',
-    '    off += w * 0.002 * vec2(hash(floor(t * 18.0)) - 0.5, hash(floor(t * 18.0) + 7.0) - 0.5);',
-    '    ca += w * 0.012;',
-    '    grain += w * 0.10;',
-    '    add += w * vec3(0.0, 0.6, 0.91) * 0.05 * hash(floor(t * 24.0));',
+    '    float fr = floor(t * 24.0);',                       // film frame index
+    '    float wv = floor(t * 12.0);',
+    '    off += w * vec2(0.0015 * (hash(wv) - 0.5), 0.005 * (hash(wv + 3.1) - 0.5));',
+    '    float slip = step(0.94, hash(floor(t * 2.5) + 11.0));',
+    '    off.y += w * slip * 0.012;',
+    '    gain *= 1.0 + w * 0.12 * (hash(fr + 5.0) - 0.5);',
+    '    vec2 vd = (s - 0.5) * vec2(A.x * 0.8, 1.0);',
+    '    vig += w * 0.55 * smoothstep(0.35, 1.0, length(vd));',
+    '    add += w * vec3(0.035, 0.018, 0.0);',
+    '    float sx = hash(floor(t * 3.0) + 17.0);',
+    '    float on = step(0.55, hash(floor(t * 3.0) + 29.0));',
+    '    float line = 1.0 - smoothstep(0.5, 1.5, abs(s.x - sx) * uRes.x);',
+    '    add += w * 0.18 * on * line * (0.6 + 0.4 * hash(floor(s.y * 40.0) + fr));',
+    '    grain += w * 0.14;',
     '  }',
 
     // 4 Keef Le Beef: waveform warp + bass-kick zoom
@@ -150,8 +156,9 @@
     '    float line = smoothstep(0.08, 0.0, c) * smoothstep(0.12, 0.3, lum);',
     '    col = mix(col, vec3(0.95, 0.25, 0.6), line * contour * 0.55);',
     '  }',
+    '  col *= gain * (1.0 - vig);',
     '  col += add;',
-    '  if (grain > 0.001) col += grain * (hash2(gl_FragCoord.xy + fract(t * 7.0) * 100.0) - 0.5);',
+    '  if (grain > 0.001) col += grain * (hash2(gl_FragCoord.xy + fract(floor(t * 24.0) * 0.618) * 100.0) - 0.5);',
     '  gl_FragColor = vec4(col, 1.0);',
     '}'
   ].join('\n');
