@@ -11,6 +11,9 @@
   var MODES = 7;             // 0 = idle, 1..6 = links in page order
   var MAX_PIXELS = 2.0e6;    // render-buffer cap, keeps 4K/5K screens cheap
   var MAX_DPR = 1.5;
+  // Overall effect strength (0..1). Every effect scales linearly with these.
+  var HOVER_STRENGTH = 0.3;    // link hovered / pressed / focused
+  var AMBIENT_STRENGTH = 0.1;  // idle cycle on touch devices
 
   var cover = document.querySelector('.bgcover');
   function reveal() { if (cover) cover.classList.add('loaded'); }
@@ -121,13 +124,8 @@
     '    add += w * vec3(0.97, 0.95, 0.0) * 0.07 * kick;',
     '  }',
 
-    // 5 Travel Map: magnifying lens + topographic contours (applied after sampling)
+    // 5 Travel Map: topographic contours (applied after sampling)
     '  float contour = uW[5];',
-    '  if (contour > 0.001) {',
-    '    vec2 d = (s - uPtr) * A;',
-    '    float lens = contour * 0.4 * exp(-dot(d, d) * 10.0);',
-    '    off -= (s - uPtr) * lens;',
-    '  }',
 
     // 6 Email: water ripples spreading from the pointer
     '  w = uW[6];',
@@ -252,7 +250,7 @@
     var slot = Math.floor(t / 6), phase = (t / 6) - slot;
     var mode = 1 + (slot % (MODES - 1));
     var env = Math.sin(Math.min(phase / 0.85, 1) * Math.PI);
-    targets[mode] = 0.3 * env;
+    targets[mode] = AMBIENT_STRENGTH * env;
   }
 
   function frame(now) {
@@ -262,7 +260,7 @@
     var t = (now / 1000) % 3600;
     var still = reduceMotion.matches;
 
-    for (var i = 1; i < MODES; i++) targets[i] = i === active ? 1 : 0;
+    for (var i = 1; i < MODES; i++) targets[i] = i === active ? HOVER_STRENGTH : 0;
     if (active < 0 && noHover.matches && !still) ambientTargets(t);
 
     var k = 1 - Math.exp(-dt * 7);
@@ -273,7 +271,7 @@
       else moving = true;
       if (weights[i] > maxOther) maxOther = weights[i];
     }
-    weights[0] = still ? 0 : 1 - 0.7 * maxOther;
+    weights[0] = still ? 0 : 1 - 0.7 * maxOther / HOVER_STRENGTH;
 
     var kp = 1 - Math.exp(-dt * 9);
     ptr[0] += (ptrTarget[0] - ptr[0]) * kp;
