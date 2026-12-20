@@ -39,6 +39,8 @@
     'uniform vec2 uPtr;',   // effect origin, screen uv (y up)
     'uniform vec2 uMoon;',  // moon centre, screen uv
     'uniform float uTime;',
+    'uniform vec2 uEnv;',     // envelope centre, screen uv
+    'uniform float uEnvSize;',
     'uniform float uW[7];',
     'varying vec2 vUv;',
 
@@ -55,6 +57,21 @@
     'float hash(float n){ return fract(sin(n * 12.9898) * 43758.5453); }',
     'float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
 
+    'float star(vec2 q, vec2 c, float i, float px){',
+    '  vec2 d = (q - c) * px;',                                 // buffer pixels
+    '  float r2 = dot(d, d);',
+    '  float tw = 0.55 + 0.45 * sin(uTime * (1.3 + i * 0.37) + i * 7.1);',
+    '  float core = exp(-r2 / 2.5);',
+    '  float halo = 0.12 * exp(-sqrt(r2) / 7.0);',
+    '  float spike = 0.18 * (exp(-abs(d.y) * 1.2 - abs(d.x) / 9.0) + exp(-abs(d.x) * 1.2 - abs(d.y) / 9.0));',
+    '  return (core + halo + spike * tw) * tw;',
+    '}',
+    'float seg(vec2 q, vec2 a, vec2 b, float px){',
+    '  vec2 pa = q - a, ba = b - a;',
+    '  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);',
+    '  float d = length(pa - ba * h) * px;',
+    '  return 1.0 - smoothstep(0.4, 1.4, d);',
+    '}',
     'void main(){',
     '  vec2 s = vUv;',
     '  vec2 A = vec2(uRes.x / uRes.y, 1.0);',
@@ -133,13 +150,30 @@
     // 5 Travel Map: topographic contours (applied after sampling)
     '  float contour = uW[5];',
 
-    // 6 Email: water ripples spreading from the pointer
+    // 6 Email: starlight glint. A few stars twinkle in the dark sky; five
+    // of them sit on an envelope's corners and flap point, joined by lines
+    // faint enough to notice only on a second look.
     '  w = uW[6];',
     '  if (w > 0.001) {',
-    '    vec2 d = (s - uPtr) * A; float r = length(d);',
-    '    float wv = sin(r * 55.0 - t * 9.0) * exp(-r * 2.5);',
-    '    off += w * (d / (r + 1e-4)) / A * wv * 0.02;',
-    '    add += w * vec3(0.67, 0.2, 0.95) * 0.1 * max(wv, 0.0);',
+    '    vec2 q = (s - uEnv) * A / uEnvSize;',          // envelope space
+    '    float px = uRes.y * uEnvSize;',                  // buffer px per unit
+    '    float sky = 0.0;',
+    '    sky += star(q, vec2(-0.7,  0.45), 1.0, px);',
+    '    sky += star(q, vec2( 0.7,  0.45), 2.0, px);',
+    '    sky += star(q, vec2( 0.7, -0.45), 3.0, px);',
+    '    sky += star(q, vec2(-0.7, -0.45), 4.0, px);',
+    '    sky += star(q, vec2( 0.0, -0.02), 5.0, px) * 0.8;',
+    '    sky += star(q, vec2(-1.9,  1.1), 6.0, px) * 0.6;',  // decoys
+    '    sky += star(q, vec2( 1.6, -1.3), 7.0, px) * 0.5;',
+    '    sky += star(q, vec2(-1.3, -1.6), 8.0, px) * 0.4;',
+    '    float ln = 0.0;',
+    '    ln += seg(q, vec2(-0.7, 0.45), vec2(0.7, 0.45), px);',
+    '    ln += seg(q, vec2(0.7, 0.45), vec2(0.7, -0.45), px);',
+    '    ln += seg(q, vec2(0.7, -0.45), vec2(-0.7, -0.45), px);',
+    '    ln += seg(q, vec2(-0.7, -0.45), vec2(-0.7, 0.45), px);',
+    '    ln += seg(q, vec2(-0.7, 0.45), vec2(0.0, -0.02), px);',
+    '    ln += seg(q, vec2(0.7, 0.45), vec2(0.0, -0.02), px);',
+    '    add += w * vec3(0.85, 0.9, 1.0) * (sky * 2.2 + min(ln, 1.0) * 0.1);',
     '  }',
 
     '  vec2 p = s + off;',
@@ -171,7 +205,8 @@
   var weights = new Float32Array(MODES);
   var targets = new Float32Array(MODES);
   var ptr = [MOON[0], 0.5], ptrTarget = [MOON[0], 0.5];
-  var moonScreen = [0.8, 0.4];
+  var moonScreen = [0.8, 0.4], envScreen = [0.65, 0.65];
+  var ENV_SIZE = 0.075; // envelope scale, in screen heights
   var quality = 1, frameAvg = 16, frameCount = 0, oddFrame = false;
   var active = -1, touchTimer = 0, last = 0, raf = 0, dirty = true;
 
@@ -204,7 +239,7 @@
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW'].forEach(function (n) {
+    ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW', 'uEnv', 'uEnvSize'].forEach(function (n) {
       loc[n] = gl.getUniformLocation(prog, n);
     });
 
@@ -245,6 +280,11 @@
       var g = sa / ia;
       moonScreen = [(MOON[0] - 1 + g) / g, MOON[1]];
     }
+    // Envelope constellation: dark sky up and to the left of the moon.
+    // In portrait the text fills that area, so use the open sky top right.
+    envScreen = sa < 1 ? [0.78, 0.9] :
+      [Math.min(0.85, Math.max(0.2, moonScreen[0] - 0.26 / sa)),
+       Math.min(0.85, moonScreen[1] + 0.28)];
     if (active < 0) ptrTarget = moonScreen.slice();
     dirty = true;
     kick();
@@ -293,6 +333,8 @@
       gl.uniform1f(loc.uTime, t);
       gl.uniform2f(loc.uPtr, ptr[0], ptr[1]);
       gl.uniform2f(loc.uMoon, moonScreen[0], moonScreen[1]);
+      gl.uniform2f(loc.uEnv, envScreen[0], envScreen[1]);
+      gl.uniform1f(loc.uEnvSize, ENV_SIZE);
       gl.uniform1fv(loc.uW, weights);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
