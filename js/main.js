@@ -39,11 +39,8 @@
     'uniform vec2 uPtr;',   // effect origin, screen uv (y up)
     'uniform vec2 uMoon;',  // moon centre, screen uv
     'uniform float uTime;',
-    'uniform sampler2D uGlyph;',
     'uniform float uMoonR;',  // moon radius, screen heights
     'uniform float uBuild;',  // seconds since the wireframe started
-    'uniform vec4 uLabU;',
-    'uniform float uLabFlip;', // 1 = no room on the right: labels go left    // label widths in atlas u
     'uniform vec2 uEnv;',     // envelope centre, screen uv
     'uniform float uEnvSize;',
     'uniform float uW[7];',
@@ -63,29 +60,23 @@
     'float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
 
     'float line1(float v, float c, float px){ return 1.0 - smoothstep(0.5, 1.5, abs(v - c) * px); }',
-    // one row of the label atlas, typed out over time with a block cursor
-    'float label(vec2 q, vec2 a, float row, float uw, float tt, inout float bx){',
-    '  if (tt <= 0.0) return 0.0;',
-    '  float h = 0.22;',
-    '  vec2 l = (q - a) / vec2(h * uw * 8.0, h);',
-    '  vec2 pad = vec2(0.06 / (uw * 8.0), 0.12);',
-    '  vec2 e = max(-l - pad, l - vec2(1.0, 1.0) - pad);',
-    '  bx = max(bx, step(max(e.x, e.y), 0.0) * clamp(tt * 4.0, 0.0, 1.0));',
-    '  if (l.x < 0.0 || l.y < 0.0 || l.x > 1.08 || l.y > 1.0) return 0.0;',
-    '  float typed = tt * 22.0 / (uw * 512.0 / 24.0);',      // ~22 chars/sec
-    '  float cur = step(abs(l.x - min(typed, 1.0) - 0.03), 0.03) * step(0.15, l.y) * step(l.y, 0.85)',
-    '              * step(0.5, fract(tt * 2.5)) * step(tt, 4.0);',
-    '  if (l.x > 1.0) return cur;',
-    '  float gl = texture2D(uGlyph, vec2(l.x * uw, (row + 1.0 - l.y) * 0.25)).a;',
-    '  return max(gl * step(l.x, typed), cur);',
+    // unit disc -> (latitude, longitude) on a sphere with a tilted axis
+    'vec2 sphLL(vec2 q){',
+    '  float z = sqrt(max(1.0 - dot(q, q), 0.0));',
+    '  vec3 p = vec3(q, z);',
+    '  float cr = 0.951, sr = -0.309;',                   // roll -18 deg
+    '  p.xy = vec2(cr * p.x - sr * p.y, sr * p.x + cr * p.y);',
+    '  float cp = 0.940, sp = -0.342;',                   // pitch 20 deg, north pole toward us
+    '  p.yz = vec2(cp * p.y - sp * p.z, sp * p.y + cp * p.z);',
+    '  return vec2(asin(clamp(p.y, -1.0, 1.0)), atan(p.x, p.z));',
     '}',
     'float star(vec2 q, vec2 c, float i, float px){',
-    '  vec2 d = (q - c) * px;',                                 // buffer pixels
+    '  vec2 d = (q - c) * px * (900.0 / uRes.y);',             // ~css pixels at 900 tall
     '  float r2 = dot(d, d);',
     '  float tw = 0.55 + 0.45 * sin(uTime * (1.3 + i * 0.37) + i * 7.1);',
-    '  float core = exp(-r2 / 2.5);',
-    '  float halo = 0.12 * exp(-sqrt(r2) / 7.0);',
-    '  float spike = 0.18 * (exp(-abs(d.y) * 1.2 - abs(d.x) / 9.0) + exp(-abs(d.x) * 1.2 - abs(d.y) / 9.0));',
+    '  float core = exp(-r2 / 5.0);',
+    '  float halo = 0.14 * exp(-sqrt(r2) / 10.0);',
+    '  float spike = 0.2 * (exp(-abs(d.y) * 0.9 - abs(d.x) / 14.0) + exp(-abs(d.x) * 0.9 - abs(d.y) / 14.0));',
     '  return (core + halo + spike * tw) * tw;',
     '}',
     'float seg(vec2 q, vec2 a, vec2 b, float px){',
@@ -126,52 +117,42 @@
     '    add += w * vec3(0.16, 0.01, 0.03) * (b * 0.45 + ring * 0.35) * exp(-r * 0.9);',
     '  }',
 
-    // 2 Branch and Merge: the moon gets modelled, editor style. Selection
-    // brackets, then the outline, then latitude/longitude wireframe draw
-    // themselves in, and little code labels type out around it.
-    '  float wire = 0.0, glyph = 0.0, gbox = 0.0;',
+    // 2 Branch and Merge: the moon gets modelled, CAD style. Selection
+    // brackets, then the outline, then a tilted lat/long wireframe draws
+    // itself in. Lines are semi-transparent dark strokes over the image.
+    '  float wire = 0.0, field = 0.0;',
     '  w = uW[2];',
     '  if (w > 0.001) {',
     '    float b = uBuild;',
-    '    vec2 q = (s - uMoon) * A / uMoonR;',          // unit-sphere space
+    '    vec2 q = (s - uMoon) * A / uMoonR;',          // unit-disc space
     '    float px = uRes.y * uMoonR;',                  // buffer px per unit
     '    float rr = length(q);',
     '    float lw = 0.0;',
-    // corner brackets
     '    vec2 aq = abs(q);',
     '    float br = max(line1(aq.y, 1.3, px) * step(1.05, aq.x) * step(aq.x, 1.3),',
     '                   line1(aq.x, 1.3, px) * step(1.05, aq.y) * step(aq.y, 1.3));',
     '    lw += br * clamp(b / 0.3, 0.0, 1.0);',
-    // outline, swept round
     '    float ang = atan(q.y, q.x) / 6.2832 + 0.5;',
     '    lw += line1(rr, 1.0, px) * step(ang, clamp((b - 0.25) / 0.6, 0.0, 1.0));',
-    // radius dimension line
-    '    lw += 0.6 * line1(q.y, 0.0, px) * step(0.0, q.x) * step(q.x, clamp((b - 0.5) / 0.4, 0.0, 1.0) * 1.35)',
-    '          * step(0.5, fract(q.x * 12.0));',
-    '    if (rr < 1.0) {',
-    '      float z = sqrt(1.0 - rr * rr);',
-    // latitudes, each drawn left to right in turn
-    '      float lat = asin(clamp(q.y, -1.0, 1.0));',
-    '      float st = 0.3927;',                           // pi/8
-    '      float k = floor(lat / st + 0.5);',
-    '      float dl = abs(lat - k * st) * cos(lat) * px;',
-    '      float prog = clamp((b - 0.9 - (k + 3.0) * 0.12) / 0.45, 0.0, 1.0);',
-    '      lw += 0.8 * (1.0 - smoothstep(0.5, 1.5, dl)) * step((q.x / max(cos(lat), 0.05)) * 0.5 + 0.5, prog);',
-    // longitudes, slowly rotating, fade in last
-    '      float lon = atan(q.x, z) + t * 0.25;',
-    '      float sl = 0.5236;',                           // pi/6
-    '      float dn = abs(lon - floor(lon / sl + 0.5) * sl) * z * px;',
-    '      lw += 0.8 * (1.0 - smoothstep(0.5, 1.5, dn)) * smoothstep(0.0, 0.2, z) * clamp((b - 2.0) / 0.8, 0.0, 1.0);',
+    '    if (rr < 0.995) {',
+    '      vec2 e = vec2(1.0 / px, 0.0);',
+    '      vec2 g0 = sphLL(q), gx = sphLL(q + e.xy), gy = sphLL(q + e.yx);',
+    // parameter change per buffer pixel, for constant-width lines
+    '      vec2 dx = gx - g0, dy = gy - g0;',
+    '      dx.y -= 6.2832 * floor(dx.y / 6.2832 + 0.5);',
+    '      dy.y -= 6.2832 * floor(dy.y / 6.2832 + 0.5);',
+    '      vec2 gr = sqrt(dx * dx + dy * dy) + 1e-5;',
+    '      float st = 0.3927;',                           // pi/8 between lines
+    '      vec2 dd = abs(g0 - floor(g0 / st + 0.5) * st) / gr;',   // px to nearest line
+    '      float edge = smoothstep(0.995, 0.9, rr);',
+    '      float latP = clamp((b - 0.9) / 0.9, 0.0, 1.0);',
+    '      float lonP = clamp((b - 1.6) / 0.9, 0.0, 1.0);',
+    '      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.x)) * step(g0.y / 6.2832 + 0.5, latP)',
+    '            * step(abs(g0.x), 1.4);',
+    '      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.y)) * step(0.5 - g0.x / 3.1416, lonP)',
+    '            * step(abs(g0.x), 1.19);',                // meridians stop at the polar ring
     '    }',
-    // code labels typing out
-    '    float g = 0.0, bx = 0.0;',
-    '    g += label(q, vec2(-1.3, 1.42), 0.0, uLabU.x, b - 0.4, bx);',
-    '    g += label(q, vec2(mix(1.45, -1.45 - 0.22 * uLabU.y * 8.0, uLabFlip), 0.06), 1.0, uLabU.y, b - 0.9, bx);',
-    '    g += label(q, vec2(-1.3, -1.6), 2.0, uLabU.z, b - 1.6, bx);',
-    '    g += label(q, vec2(mix(1.45, -1.45 - 0.22 * uLabU.w * 8.0, uLabFlip), -0.94), 3.0, uLabU.w, b - 2.4, bx);',
-    '    wire = w * min(lw, 1.0) * 1.8;',
-    '    glyph = w * g * 2.6;',
-    '    gbox = w * bx * 1.8;',
+    '    wire = w * min(lw, 1.0) * 1.5;',
     '  }',
 
     // 3 Crazysauce: projector gate. Frame weave with the odd slip, lamp
@@ -199,9 +180,9 @@
     '  if (w > 0.001) {',
     '    float kick = exp(-fract(t * 2.0) * 6.0);',
     '    float wave = sin(s.x * 14.0 - t * 5.0) * 0.6 + sin(s.x * 37.0 + t * 9.0) * 0.25 + sin(s.x * 83.0 - t * 13.0) * 0.15;',
-    '    off.y += w * wave * 0.022 * (0.35 + kick);',
-    '    off -= w * (s - 0.5) * 0.035 * kick;',
-    '    add += w * vec3(0.97, 0.95, 0.0) * 0.07 * kick;',
+    '    off.y += w * wave * 0.011 * (0.35 + kick);',
+    '    off -= w * (s - 0.5) * 0.017 * kick;',
+    '    add += w * vec3(0.97, 0.95, 0.0) * 0.035 * kick;',
     '  }',
 
     // 5 Travel Map: topographic contours (applied after sampling)
@@ -213,6 +194,7 @@
     '  w = uW[6];',
     '  if (w > 0.001) {',
     '    vec2 q = (s - uEnv) * A / uEnvSize;',          // envelope space
+    '    q = vec2(0.978 * q.x + 0.208 * q.y, -0.208 * q.x + 0.978 * q.y);',  // tilt ~12 deg
     '    float px = uRes.y * uEnvSize;',                  // buffer px per unit
     '    float sky = 0.0;',
     '    sky += star(q, vec2(-0.7,  0.45), 1.0, px);',
@@ -231,6 +213,14 @@
     '    ln += seg(q, vec2(-0.7, 0.45), vec2(0.0, -0.02), px);',
     '    ln += seg(q, vec2(0.7, 0.45), vec2(0.0, -0.02), px);',
     '    add += w * vec3(0.85, 0.9, 1.0) * (sky * 2.2 + min(ln, 1.0) * 0.1);',
+    // a sparse field of fainter stars across the rest of the sky
+    '    vec2 qs = s * A / 0.075;',
+    '    vec2 cell = floor(qs);',
+    '    float h = hash2(cell);',
+    '    if (h > 0.72) {',
+    '      vec2 sp = cell + 0.2 + 0.6 * vec2(hash2(cell + 1.3), hash2(cell + 7.7));',
+    '      field = w * (0.3 + 0.9 * hash2(cell + 4.1)) * star(qs, sp, h * 40.0, uRes.y * 0.075) * 0.7;',
+    '    }',
     '  }',
 
     '  vec2 p = s + off;',
@@ -241,9 +231,7 @@
     '  } else {',
     '    col = tex(p);',
     '  }',
-    '  col = mix(col, vec3(0.55, 0.85, 1.0), clamp(wire, 0.0, 0.75));',
-    '  col = mix(col, vec3(0.02, 0.04, 0.09), clamp(gbox, 0.0, 0.6));',
-    '  col = mix(col, vec3(0.6, 0.88, 1.0), clamp(glyph, 0.0, 0.9));',
+    '  col = mix(col, vec3(0.02, 0.03, 0.07), clamp(wire, 0.0, 0.6));',
     '  if (contour > 0.001) {',
     '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
     '    float c = abs(fract(lum * 16.0 - t * 0.12) - 0.5);',
@@ -251,6 +239,7 @@
     '    col = mix(col, vec3(0.95, 0.25, 0.6), line * contour * 0.55);',
     '  }',
     '  col *= gain * (1.0 - vig);',
+    '  col += vec3(0.85, 0.9, 1.0) * field * (1.0 - smoothstep(0.12, 0.3, dot(col, vec3(0.299, 0.587, 0.114))));',
     '  col += add;',
     '  if (grain > 0.001) col += grain * (hash2(gl_FragCoord.xy + fract(floor(t * 24.0) * 0.618) * 100.0) - 0.5);',
     '  gl_FragColor = vec4(col, 1.0);',
@@ -268,7 +257,6 @@
   var moonScreen = [0.8, 0.4], envScreen = [0.65, 0.65];
   var ENV_SIZE = 0.075;
   var MOON_R = 131 / IMG_H; // moon radius, image heights
-  var LABELS = ['<Moon />', 'r: 1737.4 km', 'orbit(t) { \u2026 }', '// TODO: land'];
   var moonR = MOON_R, buildStart = 0, wasBuilding = false; // envelope scale, in screen heights
   var quality = 1, frameAvg = 16, frameCount = 0, oddFrame = false;
   var active = -1, touchTimer = 0, last = 0, raf = 0, dirty = true;
@@ -303,7 +291,7 @@
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
     ['uTex', 'uRes', 'uImg', 'uPtr', 'uMoon', 'uTime', 'uW', 'uEnv', 'uEnvSize',
-     'uGlyph', 'uMoonR', 'uBuild', 'uLabU', 'uLabFlip'].forEach(function (n) {
+     'uMoonR', 'uBuild'].forEach(function (n) {
       loc[n] = gl.getUniformLocation(prog, n);
     });
 
@@ -315,34 +303,7 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.uniform1i(loc.uTex, 0);
     gl.uniform2f(loc.uImg, IMG_W, IMG_H);
-    makeGlyphs();
     if (image) upload();
-  }
-
-  // Code labels for the wireframe, drawn once into a 4-row alpha atlas.
-  function makeGlyphs() {
-    var c = document.createElement('canvas');
-    c.width = 512; c.height = 256;
-    var x = c.getContext('2d');
-    x.font = '40px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    x.fillStyle = '#fff';
-    x.textBaseline = 'middle';
-    var u = LABELS.map(function (txt, i) {
-      x.fillText(txt, 0, i * 64 + 32);
-      return Math.min(1, x.measureText(txt).width / 512);
-    });
-    var gt = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, gt);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(loc.uGlyph, 1);
-    gl.uniform4f(loc.uLabU, u[0], u[1], u[2], u[3]);
   }
 
   function upload() {
@@ -404,7 +365,6 @@
     gl.uniform1f(loc.uEnvSize, ENV_SIZE);
     gl.uniform1fv(loc.uW, weights);
     gl.uniform1f(loc.uMoonR, moonR);
-    gl.uniform1f(loc.uLabFlip, moonScreen[0] + 2.6 * moonR / (innerWidth / innerHeight) > 0.98 ? 1 : 0);
     gl.uniform1f(loc.uBuild, (now - buildStart) / 1000);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
