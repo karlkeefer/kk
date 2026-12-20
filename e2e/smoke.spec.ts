@@ -62,6 +62,10 @@ async function load(page: Page): Promise<void> {
   await page.mouse.move(5, 5);
 }
 
+// CI renders WebGL on the CPU (about 75 ms a frame at 1280x720), so draw
+// small frames to keep the tests quick.
+test.use({ viewport: { width: 640, height: 360 } });
+
 /** The page loads fonts from Google; keep tests offline. */
 test.beforeEach(async ({ page }) => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, body: '' }));
@@ -118,11 +122,12 @@ test.describe('with reduced motion', () => {
 test('shows a different effect for every link', async ({ page }) => {
   // Each link is hovered on a fresh page for the same number of frames, so
   // the shader time matches and only the effect can make frames differ.
+  // Effects ease in at a rate of 7/s, so 30 frames bring one to 97%.
   const frames: string[] = [];
   const shoot = async (link?: string) => {
     await load(page);
     if (link) await page.locator(`a[data-fx="${link}"]`).hover();
-    await step(page, 90);
+    await step(page, 30);
     frames.push(await frame(page));
   };
   await shoot();
