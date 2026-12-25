@@ -107,7 +107,6 @@ export class Background {
   private render(now: number): void {
     this.renderer.draw({
       time: shaderTime(now),
-      buildTime: this.animator.buildTimeAt(now),
       weights: this.animator.weights,
       layout: this.layout,
     });

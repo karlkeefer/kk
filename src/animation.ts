@@ -53,8 +53,6 @@ export class Animator {
   readonly targets = new Float32Array(MODE_COUNT);
 
   private last = 0;
-  private buildStart = 0;
-  private wasBuilding = false;
   private oddFrame = false;
 
   step({ now, active, reduceMotion, noHover, dirty }: FrameInput): FrameResult {
@@ -68,12 +66,6 @@ export class Animator {
       targets[mode] = strength;
     }
 
-    // Restart the wireframe build each time Branch and Merge comes on.
-    const building = targets[Mode.BranchAndMerge]! > 0;
-    if (building && !this.wasBuilding && weights[Mode.BranchAndMerge]! < 0.02) {
-      this.buildStart = now;
-    }
-    this.wasBuilding = building;
 
     const k = 1 - Math.exp(-dt * 7);
     let strongest = 0;
@@ -100,11 +92,6 @@ export class Animator {
       draw,
       continue: !reduceMotion || busy || moving,
     };
-  }
-
-  /** Seconds since the Branch and Merge wireframe started building. */
-  buildTimeAt(now: number): number {
-    return (now - this.buildStart) / 1000;
   }
 }
 

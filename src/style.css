@@ -72,35 +72,19 @@ html, body {
 summary {
   display: block;
   width: fit-content;
-  padding: 0 0.6em 0 7px;
+  padding: 0 7px;
   color: rgba(255, 255, 255, 0.6);
-  font-size: 49px;
-  line-height: 1.17;
+  font-size: 34px;
+  line-height: 1.4;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    color 300ms ease,
-    translate 300ms ease;
+  transition: color 300ms ease;
 }
 summary::-webkit-details-marker {
   display: none;
 }
-summary::after {
-  content: '+';
-  display: inline-block;
-  margin-left: 0.3em;
-  font-weight: 100;
-  opacity: 0.7;
-  transition: rotate 300ms ease;
-}
 summary:hover, summary:focus-visible, [open] > summary {
   color: white;
-}
-[open] > summary {
-  translate: 10px;
-}
-[open] > summary::after {
-  rotate: 45deg;
 }
 details::details-content {
   height: 0;
@@ -115,8 +99,8 @@ details[open]::details-content {
 details p {
   max-width: 24em;
   margin: 0;
-  padding: 6px 0 18px 19px;
-  font-size: 22px;
+  padding: 2px 7px 14px;
+  font-size: 18px;
   line-height: 1.4;
 }
 details a {
@@ -126,13 +110,13 @@ details a {
   text-decoration-thickness: 1px;
 }
 [data-fx='email'] {
-  margin-top: 22px;
+  margin-top: 16px;
 }
 
 h1 {
   margin: 0;
   font-weight: 100;
-  font-size: 120px;
+  font-size: 96px;
 }
 
 h3 {
@@ -151,7 +135,7 @@ summary:focus-visible, a:focus-visible {
   .bgcover.loaded {
     animation-duration: 600ms;
   }
-  summary, summary::after, details::details-content {
+  summary, details::details-content {
     transition: none;
   }
 }
@@ -168,11 +152,11 @@ summary:focus-visible, a:focus-visible {
 
   summary {
     padding-left: 4px;
-    font-size: 28px;
+    font-size: 24px;
   }
   details p {
-    padding-left: 16px;
-    font-size: 17px;
+    padding-left: 4px;
+    font-size: 16px;
   }
 }
 
@@ -185,14 +169,14 @@ summary:focus-visible, a:focus-visible {
     width: 84%;
   }
   h1 {
-    font-size: 100px;
+    font-size: 88px;
   }
   summary {
-    font-size: 40px;
-    line-height: 1.42;
+    font-size: 36px;
+    line-height: 1.6;
   }
   details p {
     padding-bottom: 12px;
-    font-size: 32px;
+    font-size: 29px;
   }
 }

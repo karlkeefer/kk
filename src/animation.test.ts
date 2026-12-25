@@ -118,24 +118,6 @@ describe('Animator', () => {
     expect(a.step({ ...base, now: 1000 }).dt).toBeCloseTo(1 / 60);
     expect(a.step({ ...base, now: 60_000 }).dt).toBe(0.1);
   });
-
-  it('restarts the wireframe build each time Branch and Merge comes on', () => {
-    const a = new Animator();
-    run(a, 60, { active: Mode.BranchAndMerge }, 1000);
-    expect(a.buildTimeAt(2000)).toBeCloseTo(1);
-    // Off long enough to fade out, then on again: the build starts over.
-    run(a, 120, {}, 2000);
-    run(a, 1, { active: Mode.BranchAndMerge }, 5000);
-    expect(a.buildTimeAt(5500)).toBeCloseTo(0.5);
-  });
-
-  it('keeps building through a brief flicker off and on', () => {
-    const a = new Animator();
-    run(a, 60, { active: Mode.BranchAndMerge }, 1000);
-    run(a, 2, {}, 2000);
-    run(a, 1, { active: Mode.BranchAndMerge }, 2040);
-    expect(a.buildTimeAt(3000)).toBeCloseTo(2);
-  });
 });
 
 describe('AdaptiveQuality', () => {
