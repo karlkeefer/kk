@@ -19,5 +19,7 @@ export default defineConfig({
     command: `npm run build && npx vite preview --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env['CI'],
+    // Nothing is there: the tests answer for it.
+    env: { VITE_CALL_URL: 'https://call.test' },
   },
 });

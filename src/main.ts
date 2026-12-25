@@ -5,6 +5,7 @@
 // CSS background shows instead.
 
 import { Background } from './background.ts';
+import { addPhone } from './call/index.ts';
 import { Renderer } from './gl/renderer.ts';
 
 /** Fade out the cover that hides the page until the background is ready. */
@@ -33,5 +34,10 @@ function start(): void {
   }
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-else start();
+function startAll(): void {
+  start();
+  void addPhone();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startAll);
+else startAll();

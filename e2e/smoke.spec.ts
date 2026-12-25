@@ -66,8 +66,9 @@ async function load(page: Page): Promise<void> {
 // small frames to keep the tests quick.
 test.use({ viewport: { width: 640, height: 360 } });
 
-/** The page loads fonts from Google; keep tests offline. */
+/** The page loads fonts from Google; keep tests offline, with nobody to call. */
 test.beforeEach(async ({ page }) => {
+  await page.route('https://call.test/status', (route) => route.fulfill({ json: { state: 'off' }, headers: { 'access-control-allow-origin': '*' } }));
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, body: '' }));
 });
 
