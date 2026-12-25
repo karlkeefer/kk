@@ -16,6 +16,8 @@ export type ServerEvent =
   | { type: 'ready'; seconds: number }
   /** The visitor started to speak. */
   | { type: 'hearing' }
+  /** What they're saying, so far, while they say it: `firm` is unlikely to change, `text` after it may. */
+  | { type: 'partial'; firm?: string; text: string }
   /** What they said: empty for a noise. With words, the reply being said has stopped. */
   | { type: 'heard'; text: string; error?: boolean }
   /** The audio that follows is this reply's. Ids only go up. It cuts in on one without its `spoken`. */
@@ -40,6 +42,8 @@ export interface CallHost {
   ringing(): void;
   /** Karl picked up. */
   answered(): void;
+  /** What the visitor is saying so far, until it's heard; both empty clears it. */
+  partial(firm: string, rest: string): void;
   /** Words to show, from Karl or the visitor. */
   words(who: 'karl' | 'visitor', text: string): void;
   /** Karl finished what he was saying. */
@@ -191,8 +195,12 @@ export class Call {
         this.sound?.down(true);
         this.hold = setTimeout(() => this.keep(true), HOLD_MS);
         return;
+      case 'partial':
+        if (this.hearing) this.host.partial(ev.firm ?? '', ev.text);
+        return;
       case 'heard':
         this.hearing = Math.max(0, this.hearing - 1);
+        this.host.partial('', ''); // the words, or a noise after all
         if (ev.text) {
           this.heardAny = true;
           this.stop();

@@ -5,6 +5,8 @@ export type Speaker = 'karl' | 'visitor';
 export interface Line {
   who: Speaker;
   text: string;
+  /** Of what's still being said, the words after text that may yet change. */
+  rest?: string;
 }
 
 export const MAX_LINES = 6;
@@ -15,6 +17,8 @@ const CHARS_PER_SECOND = 17;
 /** The lines so far. Karl's words come out at the pace of speech. */
 export class Transcript {
   readonly lines: Line[] = [];
+  /** What the visitor is saying, before it's heard. */
+  private draft: Line[] = [];
   private pending = '';
   private credit = 0;
   private fresh = true; // the next words start a new line
@@ -26,9 +30,37 @@ export class Transcript {
       if (text.trim()) this.pending += `${text.trim().replace(/\s+/g, ' ')} `;
       return;
     }
+    this.draft = [];
     this.fresh = true;
     for (const word of text.trim().split(/\s+/)) this.write(who, `${word} `);
     this.fresh = true;
+  }
+
+  /** What the visitor is saying so far, in place of what they were. */
+  partial(firm: string, rest: string): void {
+    const words = [...split(firm).map((w) => ({ w, firm: true })), ...split(rest).map((w) => ({ w, firm: false }))];
+    const lines: { text: string[]; rest: string[] }[] = [];
+    let length = MAX_CHARS + 1;
+    for (const { w, firm } of words) {
+      if (length + 1 + w.length > MAX_CHARS) {
+        lines.push({ text: [], rest: [] });
+        length = -1;
+      }
+      length += 1 + w.length;
+      lines.at(-1)![firm ? 'text' : 'rest'].push(w);
+    }
+    // The same lines, changed, so they don't fade in again.
+    this.draft = lines.slice(-MAX_LINES).map((l, i) => {
+      const line: Line = this.draft[i] ?? { who: 'visitor', text: '' };
+      line.text = l.text.join(' ');
+      line.rest = (l.text.length && l.rest.length ? ' ' : '') + l.rest.join(' ');
+      return line;
+    });
+  }
+
+  /** The lines to show: those so far, then what's being said. */
+  shown(): Line[] {
+    return [...this.lines, ...this.draft].slice(-MAX_LINES);
   }
 
   /** Karl stopped talking: what wasn't said isn't shown. */
@@ -82,10 +114,16 @@ export class Transcript {
   }
 }
 
+function split(text: string): string[] {
+  return text.split(/\s+/).filter(Boolean);
+}
+
 /** Shows a transcript's lines, each blurred by its age (style.css). */
 export class WordsView {
   readonly el = document.createElement('div');
   private readonly shown = new Map<Line, HTMLElement>();
+  /** What each line shows: its firm words, then the rest. */
+  private readonly drawn = new WeakMap<HTMLElement, string>();
 
   constructor() {
     this.el.className = 'call-words';
@@ -103,9 +141,15 @@ export class WordsView {
         p = document.createElement('p');
         p.dataset['who'] = line.who;
         this.shown.set(line, p);
-        this.el.append(p);
       }
-      if (p.textContent !== line.text) p.textContent = line.text;
+      // A line pushed out by what's being said comes back in its place.
+      if (this.el.children[i] !== p) this.el.insertBefore(p, this.el.children[i] ?? null);
+      const rest = line.rest ?? '';
+      if (this.drawn.get(p) !== `${line.text}\n${rest}`) {
+        this.drawn.set(p, `${line.text}\n${rest}`);
+        p.textContent = line.text;
+        if (rest) p.append(Object.assign(document.createElement('span'), { className: 'rest', textContent: rest }));
+      }
       p.dataset['age'] = String(lines.length - 1 - i);
     });
   }

@@ -64,7 +64,16 @@ export class FakeSocket implements CallSocket {
     if (!this.hearing && this.heardBytes > 0) {
       this.hearing = true;
       this.event({ type: 'hearing' });
-    } else if (this.hearing && this.heardBytes > RATE * 2 * 1.2) {
+    } else if (this.hearing && this.heardBytes <= RATE * 2 * 1.2) {
+      // A word every 300 ms, the last two not yet firm, as sb-public's come.
+      const words = HEARD[(this.reply - 1) % HEARD.length]!.split(' ');
+      const step = RATE * 2 * 0.3;
+      if (Math.floor(this.heardBytes / step) > Math.floor((this.heardBytes - data.byteLength) / step)) {
+        const n = Math.min(words.length, Math.floor(this.heardBytes / step));
+        const firm = Math.max(0, n - 2);
+        this.event({ type: 'partial', firm: words.slice(0, firm).join(' '), text: words.slice(firm, n).join(' ') });
+      }
+    } else if (this.hearing) {
       this.hearing = false;
       this.event({ type: 'heard', text: HEARD[(this.reply - 1) % HEARD.length]! });
       this.answer();

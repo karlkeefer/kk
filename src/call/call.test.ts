@@ -35,6 +35,7 @@ function setup(open?: CallHost['open']) {
     connect: vi.fn(() => socket),
     ringing: vi.fn(),
     answered: vi.fn(),
+    partial: vi.fn(),
     words: vi.fn(),
     said: vi.fn(),
     interrupted: vi.fn(),
@@ -166,6 +167,18 @@ describe('Call', () => {
     expect(t.host.words).toHaveBeenLastCalledWith('karl', "I've gotta run.");
     t.audio();
     expect(t.sound.play).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows what's being said until it's heard", async () => {
+    const t = await answered();
+    t.event({ type: 'partial', text: 'stray' });
+    expect(t.host.partial).not.toHaveBeenCalled(); // nothing being heard
+    t.event({ type: 'hearing' });
+    t.event({ type: 'partial', firm: 'what do', text: 'you' });
+    expect(t.host.partial).toHaveBeenLastCalledWith('what do', 'you');
+    t.event({ type: 'heard', text: 'What do you do?' });
+    expect(t.host.partial).toHaveBeenLastCalledWith('', '');
+    expect(t.host.words).toHaveBeenLastCalledWith('visitor', 'What do you do?');
   });
 
   it('goes on after a noise that was no words', async () => {

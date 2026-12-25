@@ -120,6 +120,10 @@
   font-size: 1.3em;
   line-height: 1;
 }
+/* Of what the visitor is still saying, the words that may yet change. */
+.call-words .rest {
+  opacity: 0.6;
+}
 .call-words p[data-age='0'] { opacity: 0.95; filter: blur(0.3px); }
 .call-words p[data-age='1'] { opacity: 0.68; filter: blur(1.6px); }
 .call-words p[data-age='2'] { opacity: 0.55; filter: blur(2.8px); }

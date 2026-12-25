@@ -131,13 +131,17 @@ export class PhoneWidget {
       connect: this.connect,
       ringing: () => this.screen({ kind: 'volume' }),
       answered: () => this.answered(),
+      partial: (firm, rest) => {
+        this.transcript.partial(firm, rest);
+        this.words.show(this.transcript.shown());
+      },
       words: (who, text) => {
         this.transcript.add(who, text);
-        if (who === 'visitor') this.words.show(this.transcript.lines);
+        if (who === 'visitor') this.words.show(this.transcript.shown());
       },
       said: () => {
         this.transcript.finish();
-        this.words.show(this.transcript.lines);
+        this.words.show(this.transcript.shown());
       },
       interrupted: () => this.transcript.interrupt(),
       silence: () => {
@@ -165,7 +169,7 @@ export class PhoneWidget {
     const voice = this.call.voice();
     const seconds = Math.min(0.25, Math.max(0, now - this.lastFrame) / 1000);
     this.lastFrame = now;
-    if (this.transcript.tick(seconds, voice !== null)) this.words.show(this.transcript.lines);
+    if (this.transcript.tick(seconds, voice !== null)) this.words.show(this.transcript.shown());
 
     const mouth = this.mouth.update(now, voice ?? { level: 0, dark: 0 });
     if (now > this.nextBlink + BLINK_MS) this.nextBlink = now + 1800 + Math.random() * 3500;
