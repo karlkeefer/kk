@@ -58,6 +58,9 @@ test('calls AI Karl, shows what is said, and hangs up', async ({ page }) => {
   await expect.poll(() => heardBytes).toBeGreaterThan(24000); // half a second of microphone
 
   server.send(JSON.stringify({ type: 'hearing' }));
+  server.send(JSON.stringify({ type: 'partial', firm: 'Who', text: 'is' }));
+  await expect(page.locator('.call-words p[data-who="visitor"] .rest')).toHaveText(' is');
+  if (process.env['SHOT']) await page.screenshot({ path: process.env['SHOT'] });
   server.send(JSON.stringify({ type: 'heard', text: 'Who is this?' }));
   await expect(page.locator('.call-words p[data-who="visitor"]')).toHaveText('Who is this?');
   // On a wide screen the links stay usable in a call.

@@ -4,6 +4,31 @@ import { MAX_LINES, Transcript } from './words.ts';
 const text = (t: Transcript) => t.lines.map((l) => l.text.trim());
 
 describe('Transcript', () => {
+  it("shows what's being said after the lines so far, until it's heard", () => {
+    const t = new Transcript();
+    t.add('visitor', 'Hi');
+    t.partial('', 'what');
+    t.partial('what do', 'you');
+    const draft = t.shown().at(-1);
+    expect(draft).toMatchObject({ who: 'visitor', text: 'what do', rest: ' you' });
+    t.partial('what do you', 'do now');
+    expect(t.shown().at(-1)).toBe(draft); // the same line, changed
+    expect(t.shown().map((l) => (l.text + (l.rest ?? '')).trim())).toEqual(['Hi', 'what do you do now']);
+    t.add('visitor', 'What do you do now?');
+    expect(t.shown().map((l) => l.text.trim())).toEqual(['Hi', 'What do you do now?']);
+    t.partial('', '');
+    expect(t.shown()).toHaveLength(2);
+  });
+
+  it('breaks what is being said into lines, firm words first', () => {
+    const t = new Transcript();
+    t.partial('one two three four five six seven', 'eight nine');
+    const shown = t.shown();
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown.every((l) => (l.text + (l.rest ?? '')).length <= 32)).toBe(true);
+    expect(shown.at(-1)?.rest).toContain('nine');
+  });
+
   it("shows Karl's words at the pace of speech, whole words at a time", () => {
     const t = new Transcript();
     t.add('karl', "Hey, what's up?");
