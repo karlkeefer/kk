@@ -50,16 +50,26 @@ const step = (page: Page, frames: number) => page.evaluate((n) => window.__step(
 
 /** The canvas as shown, with the CSS fade-in of the page finished. */
 async function frame(page: Page): Promise<string> {
-  const png = await page.locator('canvas.fx.ready').screenshot({ animations: 'disabled' });
+  const png = await page.locator('canvas.fx.ready').screenshot({
+    animations: 'disabled',
+    style: '.center { visibility: hidden }', // the text over it changes too
+  });
   return png.toString('base64');
 }
 
-/** Load the page on the virtual clock, with the pointer parked off the links. */
+/** Load the page on the virtual clock. */
 async function load(page: Page): Promise<void> {
   await useVirtualClock(page);
   await page.goto('/');
   await expect(page.locator('canvas.fx.ready')).toHaveCount(1);
-  await page.mouse.move(5, 5);
+}
+
+/** Open a link's item, or close it, and wait until the page has been told. */
+async function toggle(page: Page, fx: string): Promise<void> {
+  const item = page.locator(`[data-fx="${fx}"]`);
+  const told = item.evaluate((d) => new Promise<void>((done) => d.addEventListener('toggle', () => done(), { once: true })));
+  await item.locator('summary').click();
+  await told;
 }
 
 // CI renders WebGL on the CPU (about 75 ms a frame at 1280x720), so draw
@@ -78,7 +88,7 @@ test('renders the moon shader and reveals the page', async ({ page }) => {
   await expect(page.locator('canvas.fx.ready')).toHaveCount(1);
   await expect(page.locator('.bgcover.loaded')).toHaveCount(1);
   await expect(page.locator('h1')).toHaveText('Karl Keefer');
-  await expect(page.locator('.center a[data-fx]')).toHaveCount(6);
+  await expect(page.locator('.center [data-fx]')).toHaveCount(6);
   expect(errors).toEqual([]);
 });
 
@@ -93,7 +103,7 @@ test('animates the idle drift', async ({ page }) => {
 test.describe('with reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('holds still until a link is hovered, then animates its effect', async ({ page }) => {
+  test('holds still until a link is opened, then animates its effect', async ({ page }) => {
     const errors = trackErrors(page);
     await load(page);
 
@@ -103,15 +113,15 @@ test.describe('with reduced motion', () => {
     await step(page, 60);
     expect(await frame(page)).toEqual(still);
 
-    await page.getByRole('link', { name: 'Crazysauce' }).hover();
+    await toggle(page, 'crazysauce');
     await step(page, 30);
-    const hovered = await frame(page);
-    expect(hovered).not.toEqual(still);
+    const open = await frame(page);
+    expect(open).not.toEqual(still);
     await step(page, 30);
-    expect(await frame(page)).not.toEqual(hovered); // the effect animates
+    expect(await frame(page)).not.toEqual(open); // the effect animates
 
-    // Leaving the link fades the effect out, then the frame holds again.
-    await page.mouse.move(5, 5);
+    // Closing it fades the effect out, then the frame holds again.
+    await toggle(page, 'crazysauce');
     await step(page, 300);
     const settled = await frame(page);
     await step(page, 60);
@@ -121,13 +131,13 @@ test.describe('with reduced motion', () => {
 });
 
 test('shows a different effect for every link', async ({ page }) => {
-  // Each link is hovered on a fresh page for the same number of frames, so
+  // Each link is opened on a fresh page for the same number of frames, so
   // the shader time matches and only the effect can make frames differ.
   // Effects ease in at a rate of 7/s, so 30 frames bring one to 97%.
   const frames: string[] = [];
   const shoot = async (link?: string) => {
     await load(page);
-    if (link) await page.locator(`a[data-fx="${link}"]`).hover();
+    if (link) await toggle(page, link);
     await step(page, 30);
     frames.push(await frame(page));
   };
@@ -139,6 +149,18 @@ test('shows a different effect for every link', async ({ page }) => {
     await shoot(fx);
   }
   expect(new Set(frames).size).toBe(frames.length);
+});
+
+test('opens one link at a time, to a few words and where it goes', async ({ page }) => {
+  await page.goto('/');
+  const film = page.getByRole('link', { name: 'crazysauce.com' });
+  await expect(film).toBeHidden();
+  await toggle(page, 'crazysauce');
+  await expect(film).toBeVisible();
+  await expect(film).toHaveAttribute('href', 'https://crazysauce.com');
+  await toggle(page, 'health-learn');
+  await expect(page.getByRole('link', { name: 'healthlearn.org' })).toBeVisible();
+  await expect(film).toBeHidden();
 });
 
 test('falls back to the plain CSS background without WebGL', async ({ page }) => {

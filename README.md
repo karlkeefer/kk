@@ -1,7 +1,7 @@
 # karlkeefer.com
 
 A one-page site over a moon photo, which a WebGL shader animates: each link
-has its own effect, and Keef Le Beef plays a synthesized beat.
+opens to a few words and its own effect, and Keef Le Beef plays a synthesized beat.
 
 ## Develop
 
@@ -23,7 +23,7 @@ npm run test:e2e    # build, then browser tests (first run: npx playwright insta
 | `src/background.ts` | The render loop, tying input, animation, audio and rendering together |
 | `src/animation.ts` | Effect weights and easing, ambient cycle, adaptive resolution (pure) |
 | `src/layout.ts` | Where the moon and the envelope land on screen (pure) |
-| `src/input.ts`, `src/active-link.ts` | Hover, touch and keyboard focus to the active link |
+| `src/input.ts`, `src/active-link.ts` | The open link, whose effect shows |
 | `src/modes.ts`, `src/config.ts` | Effect ids and tunable constants |
 | `src/gl/` | WebGL renderer and the GLSL shaders; constants reach GLSL as `#define`s |
 | `src/audio/` | The beat: pattern (pure), synth voices, player |

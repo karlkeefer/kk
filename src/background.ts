@@ -10,6 +10,9 @@ import { bindLinks } from './input.ts';
 import { bufferSize, sceneLayout, type SceneLayout } from './layout.ts';
 import { Mode } from './modes.ts';
 
+/** On the phone (src/call), where the beat would play over the voice. */
+const inCall = () => ['calling', 'live'].includes(document.documentElement.dataset['call'] ?? '');
+
 export class Background {
   private readonly animator = new Animator();
   private readonly quality = new AdaptiveQuality();
@@ -92,7 +95,7 @@ export class Background {
       noHover: this.noHover.matches,
       dirty: this.dirty,
     });
-    this.beat.update(now, active === Mode.KeefLeBeef);
+    this.beat.update(now, active === Mode.KeefLeBeef && !inCall());
     if (step.draw) {
       this.dirty = false;
       this.render(now);

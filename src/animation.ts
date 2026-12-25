@@ -1,7 +1,7 @@
 // Per-frame animation state: how strongly each effect is showing, eased
 // toward what the active link asks for. Pure: no DOM, no WebGL.
 
-import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, HOVER_STRENGTH } from './config.ts';
+import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, OPEN_STRENGTH } from './config.ts';
 import { MODE_COUNT, Mode } from './modes.ts';
 
 /** Shader time wraps hourly so float precision never degrades. */
@@ -62,7 +62,7 @@ export class Animator {
     this.last = now;
     const { weights, targets } = this;
 
-    for (let i = 1; i < MODE_COUNT; i++) targets[i] = i === active ? HOVER_STRENGTH : 0;
+    for (let i = 1; i < MODE_COUNT; i++) targets[i] = i === active ? OPEN_STRENGTH : 0;
     if (active < 0 && noHover && !reduceMotion) {
       const { mode, strength } = ambientTarget(shaderTime(now));
       targets[mode] = strength;
@@ -88,7 +88,7 @@ export class Animator {
       if (w > strongest) strongest = w;
     }
     // The idle drift gives way as a link's effect comes in.
-    weights[Mode.Idle] = reduceMotion ? 0 : 1 - (0.7 * strongest) / HOVER_STRENGTH;
+    weights[Mode.Idle] = reduceMotion ? 0 : 1 - (0.7 * strongest) / OPEN_STRENGTH;
 
     const busy = strongest > 0;
     // Idle drift is slow, so it only needs ~30fps: skip alternate frames.

@@ -60,8 +60,9 @@ test('calls AI Karl, shows what is said, and hangs up', async ({ page }) => {
   server.send(JSON.stringify({ type: 'hearing' }));
   server.send(JSON.stringify({ type: 'heard', text: 'Who is this?' }));
   await expect(page.locator('.call-words p[data-who="visitor"]')).toHaveText('Who is this?');
-  // On a wide screen the links stay usable in a call: this fails if they're covered.
-  await page.getByRole('link', { name: 'Crazysauce' }).hover();
+  // On a wide screen the links stay usable in a call.
+  await page.locator('[data-fx="crazysauce"] summary').click();
+  await expect(page.getByRole('link', { name: 'crazysauce.com' })).toBeVisible();
 
   await page.getByRole('button', { name: 'End the call' }).click();
   await expect(page.getByRole('status')).toContainText('Call ended');

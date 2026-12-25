@@ -213,12 +213,12 @@ void main(){
     ln += seg(q, vec2(-0.7, -0.45), vec2(-0.7, 0.45), px);
     ln += seg(q, vec2(-0.7, 0.45), vec2(0.0, -0.02), px);
     ln += seg(q, vec2(0.7, 0.45), vec2(0.0, -0.02), px);
-    // at rest these are just more faint field stars; on hover they
+    // at rest these are just more faint field stars; when open they
     // brighten and the faint envelope lines join them
     add += vec3(0.85, 0.9, 1.0) * (sky * (0.08 + 2.2 * w) + w * min(ln, 1.0) * 0.1);
   }
   // A sparse field of faint stars across the rest of the sky. Always
-  // there, barely; it brightens with the constellation on Email hover.
+  // there, barely; it brightens with the constellation when Email opens.
   {
     vec2 qs = s * A / 0.12;
     vec2 cell = floor(qs);
