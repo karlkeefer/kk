@@ -15,7 +15,6 @@ uniform vec2 uImg;  // image size, px
 uniform vec2 uMoon;  // moon centre, screen uv
 uniform float uTime;  // seconds
 uniform float uMoonR;  // moon radius, screen heights
-uniform float uBuild;  // seconds since the wireframe started
 uniform vec2 uEnv;  // envelope centre, screen uv
 uniform float uEnvSize;
 uniform float uW[MODE_COUNT];  // effect weights, one per mode
@@ -33,18 +32,6 @@ vec2 coverUv(vec2 s){
 vec3 tex(vec2 s){ return texture2D(uTex, coverUv(s)).rgb; }
 float hash(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
 float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-
-float line1(float v, float c, float px){ return 1.0 - smoothstep(0.5, 1.5, abs(v - c) * px); }
-// unit disc -> (latitude, longitude) on a sphere with a tilted axis
-vec2 sphLL(vec2 q){
-  float z = sqrt(max(1.0 - dot(q, q), 0.0));
-  vec3 p = vec3(q, z);
-  float cr = 0.951, sr = -0.309;  // roll -18 deg
-  p.xy = vec2(cr * p.x - sr * p.y, sr * p.x + cr * p.y);
-  float cp = 0.940, sp = -0.342;  // pitch 20 deg, north pole toward us
-  p.yz = vec2(cp * p.y - sp * p.z, sp * p.y + cp * p.z);
-  return vec2(asin(clamp(p.y, -1.0, 1.0)), atan(p.x, p.z));
-}
 float star(vec2 q, vec2 c, float i, float px){
   vec2 d = (q - c) * px * (900.0 / uRes.y);  // ~css pixels at 900 tall
   float r2 = dot(d, d);
@@ -95,53 +82,10 @@ void main(){
     add += w * vec3(0.16, 0.01, 0.03) * (b * 0.45 + ring * 0.35) * exp(-r * 0.9);
   }
 
-  // Branch and Merge: the moon gets modelled, CAD style. Selection
-  // brackets, then the outline, then a tilted lat/long wireframe draws
-  // itself in. Lines are semi-transparent dark strokes over the image.
-  float wire = 0.0, field = 0.0;
+  // Branch and Merge: a very faint rain of dot-matrix glyphs over the whole
+  // image. Columns fall at their own speeds, each glyph flips now and then.
   w = uW[MODE_BRANCH_AND_MERGE];
   if (w > 0.001) {
-    float b = uBuild;
-    vec2 q = (s - uMoon) * A / uMoonR;  // unit-disc space
-    float px = uRes.y * uMoonR;  // buffer px per unit
-    float rr = length(q);
-    float lw = 0.0;
-    // Reticle locks on: the brackets close in from wide and blink twice as
-    // they lock (done by ~0.6 s, before any moon lines start), then drift
-    // back out as the effect fades on release.
-    float lk = 1.0 - clamp(b / 0.35, 0.0, 1.0);
-    float bs = 1.0 + 0.18 * lk * lk * lk + 0.12 * (1.0 - clamp(w / 0.3, 0.0, 1.0));
-    float bl = step(0.4, b) * step(b, 0.46) + step(0.52, b) * step(b, 0.58);
-    vec2 aq = abs(q) / bs;
-    float bpx = px * bs;
-    float br = max(line1(aq.y, 1.3, bpx) * step(1.05, aq.x) * step(aq.x, 1.3),
-                   line1(aq.x, 1.3, bpx) * step(1.05, aq.y) * step(aq.y, 1.3));
-    lw += br * clamp(b / 0.12, 0.0, 1.0) * (1.0 - 0.75 * bl);
-    float ang = atan(q.y, q.x) / 6.2832 + 0.5;
-    lw += line1(rr, 1.0, px) * step(ang, clamp((b - 0.65) / 0.6, 0.0, 1.0));
-    if (rr < 0.995) {
-      vec2 e = vec2(1.0 / px, 0.0);
-      vec2 g0 = sphLL(q), gx = sphLL(q + e.xy), gy = sphLL(q + e.yx);
-      // parameter change per buffer pixel, for constant-width lines
-      vec2 dx = gx - g0, dy = gy - g0;
-      dx.y -= 6.2832 * floor(dx.y / 6.2832 + 0.5);
-      dy.y -= 6.2832 * floor(dy.y / 6.2832 + 0.5);
-      vec2 gr = sqrt(dx * dx + dy * dy) + 1e-5;
-      float st = 0.3927;  // pi/8 between lines
-      vec2 dd = abs(g0 - floor(g0 / st + 0.5) * st) / gr;  // px to nearest line
-      float edge = smoothstep(0.995, 0.9, rr);
-      // each line starts a beat after the one before: parallels north to
-      // south, then meridians in one sweep from the left limb to the right
-      vec2 li = floor(g0 / st + 0.5);  // index of the nearest line
-      float latP = clamp((b - 1.3 - 0.1 * (3.0 - li.x)) / 0.7, 0.0, 1.0);
-      float lonP = clamp((b - 1.9 - 0.07 * clamp(li.y + 5.0, 0.0, 10.0)) / 0.7, 0.0, 1.0);
-      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.x)) * step(g0.y / 6.2832 + 0.5, latP)
-            * step(abs(g0.x), 1.4);
-      lw += 0.85 * edge * (1.0 - smoothstep(0.5, 1.5, dd.y)) * step(0.5 - g0.x / 3.1416, lonP)
-            * step(abs(g0.x), 1.19);  // meridians stop at the polar ring
-    }
-    // A very faint rain of dot-matrix glyphs over the whole image: columns
-    // fall at their own speeds, each glyph flips now and then.
     float cpx = 16.0 * uRes.y / 900.0;  // cell, ~16 css px
     vec2 gc = floor(gl_FragCoord.xy / cpx);
     vec2 gf = fract(gl_FragCoord.xy / cpx);
@@ -153,7 +97,6 @@ void main(){
     float gid = floor(t * (0.5 + 2.0 * hash2(gc + 9.1)) + hash2(gc) * 10.0);
     float gon = step(0.45, hash2(gc * 1.7 + gd * 0.37 + fract(gid * 0.137) * 50.0));
     add += w * vec3(0.35, 1.0, 0.55) * 0.09 * rain * inG * gon;
-    wire = w * min(lw, 1.0) * 1.5;
   }
 
   // Crazysauce: projector gate. Frame weave with the odd slip, lamp
@@ -213,12 +156,13 @@ void main(){
     ln += seg(q, vec2(-0.7, -0.45), vec2(-0.7, 0.45), px);
     ln += seg(q, vec2(-0.7, 0.45), vec2(0.0, -0.02), px);
     ln += seg(q, vec2(0.7, 0.45), vec2(0.0, -0.02), px);
-    // at rest these are just more faint field stars; on hover they
+    // at rest these are just more faint field stars; when open they
     // brighten and the faint envelope lines join them
     add += vec3(0.85, 0.9, 1.0) * (sky * (0.08 + 2.2 * w) + w * min(ln, 1.0) * 0.1);
   }
+  float field = 0.0;
   // A sparse field of faint stars across the rest of the sky. Always
-  // there, barely; it brightens with the constellation on Email hover.
+  // there, barely; it brightens with the constellation when Email opens.
   {
     vec2 qs = s * A / 0.12;
     vec2 cell = floor(qs);
@@ -231,7 +175,6 @@ void main(){
 
   vec2 p = s + off;
   vec3 col = tex(p);
-  col = mix(col, vec3(0.02, 0.03, 0.07), clamp(wire, 0.0, 0.6));
   if (contour > 0.001) {
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     float c = abs(fract(lum * 16.0 - t * 0.12) - 0.5);

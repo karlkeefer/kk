@@ -15,7 +15,7 @@ export interface DrumHit {
 
 /** How far ahead of the frame clock to schedule hits, seconds. */
 export const LOOKAHEAD = 0.15;
-/** Each hover swells from near silent to full over this many seconds. */
+/** Each playing swells from near silent to full over this many seconds. */
 export const SWELL_SECONDS = 2.5;
 
 const BEAT = 1 / BEAT_HZ;
@@ -28,12 +28,12 @@ const BEAT = 1 / BEAT_HZ;
 export class BeatPattern {
   /** Frame-clock time (s) of the next kick not yet scheduled; 0 = stopped. */
   private nextKick = 0;
-  /** Frame-clock time this hover began. */
+  /** Frame-clock time this playing began. */
   private start = 0;
-  /** Frame-clock time of this hover's first kick. */
+  /** Frame-clock time of its first kick. */
   private firstKick = 0;
 
-  /** Stop; the next `schedule` starts a fresh hover from silence. */
+  /** Stop; the next `schedule` starts afresh from silence. */
   stop(): void {
     this.nextKick = 0;
   }
@@ -48,14 +48,14 @@ export class BeatPattern {
     const hits: DrumHit[] = [];
     let k = this.nextKick > frameTime ? this.nextKick : Math.ceil(frameTime * BEAT_HZ) * BEAT;
     if (!this.nextKick) {
-      // A new hover begins.
+      // A new playing begins.
       this.start = frameTime;
       this.firstKick = k;
     }
     for (; k < frameTime + LOOKAHEAD; k += BEAT) {
       const at = audioTime + (k - frameTime) - latency;
       if (at <= audioTime) continue;
-      // Each hover starts near silent and swells to full, so the sound never
+      // Each starts near silent and swells to full, so the sound never
       // startles anyone.
       const swell = Math.min(1, (k - this.start) / SWELL_SECONDS);
       hits.push({ kind: 'kick', at, volume: 0.11 * Math.max(0.01, swell * swell) });
@@ -63,7 +63,7 @@ export class BeatPattern {
       // Boots-n-cats: off-beat hats join after one bar, then a snare on beats
       // 2 and 4 from the third bar. Each enters clearly audible and settles
       // to full over a couple of beats.
-      const n = Math.round((k - this.firstKick) * BEAT_HZ); // beats since hover
+      const n = Math.round((k - this.firstKick) * BEAT_HZ); // beats since it began
       if (n >= 4) {
         const hat = 0.065 * Math.min(1, 0.6 + (n - 4) * 0.2);
         if (n % 4 === 3) {

@@ -1,7 +1,7 @@
 # karlkeefer.com
 
 A one-page site over a moon photo, which a WebGL shader animates: each link
-has its own effect, and Keef Le Beef plays a synthesized beat.
+opens to a few words and its own effect, and Keef Le Beef plays a synthesized beat.
 
 ## Develop
 
@@ -23,14 +23,26 @@ npm run test:e2e    # build, then browser tests (first run: npx playwright insta
 | `src/background.ts` | The render loop, tying input, animation, audio and rendering together |
 | `src/animation.ts` | Effect weights and easing, ambient cycle, adaptive resolution (pure) |
 | `src/layout.ts` | Where the moon and the envelope land on screen (pure) |
-| `src/input.ts`, `src/active-link.ts` | Hover, touch and keyboard focus to the active link |
+| `src/input.ts`, `src/active-link.ts` | The open link, whose effect shows |
 | `src/modes.ts`, `src/config.ts` | Effect ids and tunable constants |
 | `src/gl/` | WebGL renderer and the GLSL shaders; constants reach GLSL as `#define`s |
 | `src/audio/` | The beat: pattern (pure), synth voices, player |
+| `src/call/` | The phone: a voice call with AI Karl (see below) |
 | `public/` | Copied as is: photo, favicon, CNAME, travel map, `.well-known` |
 | `e2e/` | Playwright tests against the production build |
 
 Unit tests sit next to the code (`*.test.ts`) and run in Vitest.
+
+## The phone
+
+The phone at the bottom of the page calls AI Karl, whose voice, ears and
+answers are `cmd/sb-public` in the [sb](https://github.com/karlkeefer/sb) repo,
+on a Mac at home. `VITE_CALL_URL` says where that is (such as
+`https://name.ts.net:10000`) when the site is built, from `.env.production`.
+Without it, or when the Mac doesn't answer, there's no phone on the page.
+
+`npm run dev` without `VITE_CALL_URL` calls a stand-in that needs no server
+(`src/call/fake.ts`): it buzzes, and answers whatever it hears with its next line.
 
 ## Deploy
 

@@ -5,7 +5,7 @@ import { BeatPattern, LOOKAHEAD, SWELL_SECONDS, type DrumHit } from './pattern.t
 const BEAT = 1 / BEAT_HZ;
 
 /**
- * Simulate a hover of `seconds` at 60fps, with the audio clock `offset`
+ * Simulate playing for `seconds` at 60fps, with the audio clock `offset`
  * seconds ahead of the frame clock. Returns every hit scheduled.
  */
 function play(seconds: number, { start = 10.01, offset = 100, latency = 0 } = {}): DrumHit[] {

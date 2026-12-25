@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdaptiveQuality, Animator, TIME_WRAP_SECONDS, ambientTarget, shaderTime, type FrameInput } from './animation.ts';
-import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, HOVER_STRENGTH } from './config.ts';
+import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, OPEN_STRENGTH } from './config.ts';
 import { MODE_COUNT, Mode } from './modes.ts';
 
 const FRAME_MS = 1000 / 60;
@@ -42,18 +42,18 @@ describe('Animator', () => {
     for (let i = 1; i < MODE_COUNT; i++) expect(a.weights[i]).toBe(0);
   });
 
-  it('eases the active link toward hover strength, and the idle drift down', () => {
+  it('eases the active link toward full strength, and the idle drift down', () => {
     const a = new Animator();
     run(a, 5, { active: Mode.Crazysauce });
     const partway = a.weights[Mode.Crazysauce]!;
     expect(partway).toBeGreaterThan(0);
-    expect(partway).toBeLessThan(HOVER_STRENGTH);
+    expect(partway).toBeLessThan(OPEN_STRENGTH);
     run(a, 120, { active: Mode.Crazysauce }, 2000);
-    expect(a.weights[Mode.Crazysauce]).toBeCloseTo(HOVER_STRENGTH, 6);
+    expect(a.weights[Mode.Crazysauce]).toBeCloseTo(OPEN_STRENGTH, 6);
     expect(a.weights[Mode.Idle]).toBeCloseTo(0.3);
   });
 
-  it('eases back to idle when the link is released', () => {
+  it('eases back to idle when the link closes', () => {
     const a = new Animator();
     run(a, 120, { active: Mode.Email });
     const r = run(a, 120, {}, 5000);
@@ -74,7 +74,7 @@ describe('Animator', () => {
     const pressed = new Animator();
     run(pressed, 200, { noHover: true, active: Mode.TravelMap });
     expect(Array.from(pressed.targets)).toEqual(
-      Array.from({ length: MODE_COUNT }, (_, i) => (i === Mode.TravelMap ? Math.fround(HOVER_STRENGTH) : 0)),
+      Array.from({ length: MODE_COUNT }, (_, i) => (i === Mode.TravelMap ? Math.fround(OPEN_STRENGTH) : 0)),
     );
   });
 
@@ -93,7 +93,7 @@ describe('Animator', () => {
       expect(r.draw).toBe(false);
     });
 
-    it('still animates a hovered link', () => {
+    it('still animates an open link', () => {
       const a = new Animator();
       const r = run(a, 200, { reduceMotion: true, active: Mode.HealthLearn });
       expect(r.continue).toBe(true);
@@ -117,24 +117,6 @@ describe('Animator', () => {
     const a = new Animator();
     expect(a.step({ ...base, now: 1000 }).dt).toBeCloseTo(1 / 60);
     expect(a.step({ ...base, now: 60_000 }).dt).toBe(0.1);
-  });
-
-  it('restarts the wireframe build each time Branch and Merge comes on', () => {
-    const a = new Animator();
-    run(a, 60, { active: Mode.BranchAndMerge }, 1000);
-    expect(a.buildTimeAt(2000)).toBeCloseTo(1);
-    // Off long enough to fade out, then on again: the build starts over.
-    run(a, 120, {}, 2000);
-    run(a, 1, { active: Mode.BranchAndMerge }, 5000);
-    expect(a.buildTimeAt(5500)).toBeCloseTo(0.5);
-  });
-
-  it('keeps building through a brief flicker off and on', () => {
-    const a = new Animator();
-    run(a, 60, { active: Mode.BranchAndMerge }, 1000);
-    run(a, 2, {}, 2000);
-    run(a, 1, { active: Mode.BranchAndMerge }, 2040);
-    expect(a.buildTimeAt(3000)).toBeCloseTo(2);
   });
 });
 

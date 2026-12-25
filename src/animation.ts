@@ -1,7 +1,7 @@
 // Per-frame animation state: how strongly each effect is showing, eased
 // toward what the active link asks for. Pure: no DOM, no WebGL.
 
-import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, HOVER_STRENGTH } from './config.ts';
+import { AMBIENT_SLOT_SECONDS, AMBIENT_STRENGTH, OPEN_STRENGTH } from './config.ts';
 import { MODE_COUNT, Mode } from './modes.ts';
 
 /** Shader time wraps hourly so float precision never degrades. */
@@ -53,8 +53,6 @@ export class Animator {
   readonly targets = new Float32Array(MODE_COUNT);
 
   private last = 0;
-  private buildStart = 0;
-  private wasBuilding = false;
   private oddFrame = false;
 
   step({ now, active, reduceMotion, noHover, dirty }: FrameInput): FrameResult {
@@ -62,18 +60,12 @@ export class Animator {
     this.last = now;
     const { weights, targets } = this;
 
-    for (let i = 1; i < MODE_COUNT; i++) targets[i] = i === active ? HOVER_STRENGTH : 0;
+    for (let i = 1; i < MODE_COUNT; i++) targets[i] = i === active ? OPEN_STRENGTH : 0;
     if (active < 0 && noHover && !reduceMotion) {
       const { mode, strength } = ambientTarget(shaderTime(now));
       targets[mode] = strength;
     }
 
-    // Restart the wireframe build each time Branch and Merge comes on.
-    const building = targets[Mode.BranchAndMerge]! > 0;
-    if (building && !this.wasBuilding && weights[Mode.BranchAndMerge]! < 0.02) {
-      this.buildStart = now;
-    }
-    this.wasBuilding = building;
 
     const k = 1 - Math.exp(-dt * 7);
     let strongest = 0;
@@ -88,7 +80,7 @@ export class Animator {
       if (w > strongest) strongest = w;
     }
     // The idle drift gives way as a link's effect comes in.
-    weights[Mode.Idle] = reduceMotion ? 0 : 1 - (0.7 * strongest) / HOVER_STRENGTH;
+    weights[Mode.Idle] = reduceMotion ? 0 : 1 - (0.7 * strongest) / OPEN_STRENGTH;
 
     const busy = strongest > 0;
     // Idle drift is slow, so it only needs ~30fps: skip alternate frames.
@@ -100,11 +92,6 @@ export class Animator {
       draw,
       continue: !reduceMotion || busy || moving,
     };
-  }
-
-  /** Seconds since the Branch and Merge wireframe started building. */
-  buildTimeAt(now: number): number {
-    return (now - this.buildStart) / 1000;
   }
 }
 

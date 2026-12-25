@@ -1,10 +1,10 @@
-// Moon background rendered through a WebGL fragment shader. Each link drives
-// its own distortion of the photo; with no link active a gentle "breathing"
-// drift runs. On touch devices (no hover) the link effects fire on press, and
-// a faint ambient cycle through them runs while idle. Without WebGL the plain
-// CSS background shows instead.
+// Moon background rendered through a WebGL fragment shader. Each link opens
+// to its own distortion of the photo; with none open a gentle "breathing"
+// drift runs, and on touch devices a faint cycle through the links' effects.
+// Without WebGL the plain CSS background shows instead.
 
 import { Background } from './background.ts';
+import { addPhone } from './call/index.ts';
 import { Renderer } from './gl/renderer.ts';
 
 /** Fade out the cover that hides the page until the background is ready. */
@@ -33,5 +33,10 @@ function start(): void {
   }
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-else start();
+function startAll(): void {
+  start();
+  void addPhone();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startAll);
+else startAll();

@@ -1,7 +1,7 @@
-// Plays Keef Le Beef's beat while that link is active.
+// Plays Keef Le Beef's beat while that link is open.
 //
 // Browsers only allow sound after a click or key press, so the audio context
-// is unlocked on the first one; hovering before that stays silent.
+// is unlocked on the first one.
 
 import { BeatPattern } from './pattern.ts';
 import { DrumSynth } from './synth.ts';
@@ -53,11 +53,11 @@ export class BeatPlayer {
 
   /**
    * Call every frame. Schedules the next few hits while `playing`, and resets
-   * so the next hover starts quietly when not.
+   * so the next time starts quietly when not.
    * @param now rAF timestamp, ms
    */
   update(now: number, playing: boolean): void {
-    // A visitor who already clicked or tapped the page can be heard from hover.
+    // A visitor who already clicked or tapped the page can be heard at once.
     if (playing && !this.ctx && this.env.hasBeenActive()) this.unlock();
     const { ctx, synth } = this;
     if (!playing || !ctx || !synth || ctx.state !== 'running') {

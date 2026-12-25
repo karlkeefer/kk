@@ -16,7 +16,6 @@ export const UNIFORMS = [
   'uEnv',
   'uEnvSize',
   'uMoonR',
-  'uBuild',
 ] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
@@ -26,8 +25,6 @@ export const FRAGMENT_SOURCE = shaderDefines() + FRAGMENT_SHADER;
 export interface FrameUniforms {
   /** Shader time, seconds. */
   time: number;
-  /** Seconds since the Branch and Merge wireframe started building. */
-  buildTime: number;
   /** Effect weights, one per mode. */
   weights: Float32Array;
   layout: SceneLayout;
@@ -120,7 +117,7 @@ export class Renderer {
     gl.uniform2f(this.loc.uRes, width, height);
   }
 
-  draw({ time, buildTime, weights, layout }: FrameUniforms): void {
+  draw({ time, weights, layout }: FrameUniforms): void {
     const { gl, loc } = this;
     gl.uniform1f(loc.uTime, time);
     gl.uniform2f(loc.uMoon, layout.moon[0], layout.moon[1]);
@@ -128,7 +125,6 @@ export class Renderer {
     gl.uniform1f(loc.uEnvSize, layout.envelopeSize);
     gl.uniform1fv(loc.uW, weights);
     gl.uniform1f(loc.uMoonR, layout.moonRadius);
-    gl.uniform1f(loc.uBuild, buildTime);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

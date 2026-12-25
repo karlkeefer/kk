@@ -1,27 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ActiveLink, NONE } from './active-link.ts';
-import { TOUCH_LINGER_MS } from './config.ts';
 import { bindLinks } from './input.ts';
 import { LINK_MODES, Mode, linkMode } from './modes.ts';
 import INDEX_HTML from '../index.html?raw';
 
-
-function pointer(type: string, pointerType: 'mouse' | 'touch' | 'pen'): Event {
-  // jsdom's PointerEvent support varies; a plain Event with pointerType is
-  // all the handlers read.
-  return Object.assign(new Event(type), { pointerType });
-}
-
-function page() {
-  document.documentElement.innerHTML = new DOMParser()
-    .parseFromString(INDEX_HTML, 'text/html')
-    .documentElement.innerHTML;
-  const active = new ActiveLink(() => {});
-  bindLinks(document, active);
-  const link = (fx: string) => document.querySelector<HTMLElement>(`a[data-fx="${fx}"]`)!;
-  return { active, link };
-}
+const parse = () => new DOMParser().parseFromString(INDEX_HTML, 'text/html');
 
 describe('linkMode', () => {
   it('maps known effects and rejects others', () => {
@@ -33,10 +17,10 @@ describe('linkMode', () => {
 });
 
 describe('index.html', () => {
-  it('gives each link its own effect, in page order', () => {
-    const doc = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
-    const links = [...doc.querySelectorAll<HTMLElement>('.center a')];
-    expect(links.map((a) => linkMode(a.dataset['fx']))).toEqual([
+  const items = [...parse().querySelectorAll('.center details')] as HTMLDetailsElement[];
+
+  it('gives each item its own effect, in page order', () => {
+    expect(items.map((d) => linkMode(d.dataset['fx']))).toEqual([
       Mode.HealthLearn,
       Mode.BranchAndMerge,
       Mode.Crazysauce,
@@ -44,64 +28,48 @@ describe('index.html', () => {
       Mode.TravelMap,
       Mode.Email,
     ]);
-    expect(links).toHaveLength(Object.keys(LINK_MODES).length);
+    expect(Object.keys(LINK_MODES)).toHaveLength(items.length);
+  });
+
+  it('puts one link in each, and lets one be open at a time', () => {
+    for (const d of items) {
+      expect(d.querySelectorAll('a[href]')).toHaveLength(1);
+      expect(d.getAttribute('name')).toBe('links');
+    }
   });
 });
 
 describe('bindLinks', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  function page(open?: string) {
+    const doc = parse();
+    const item = (fx: string) => doc.querySelector<HTMLDetailsElement>(`[data-fx="${fx}"]`)!;
+    if (open) item(open).open = true;
+    const active = new ActiveLink(() => {});
+    bindLinks(doc, active);
+    const toggle = (fx: string, to: boolean) => {
+      item(fx).open = to;
+      item(fx).dispatchEvent(new Event('toggle'));
+    };
+    return { active, toggle };
+  }
 
-  it('activates on mouse hover and clears on leave', () => {
-    const { active, link } = page();
-    link('crazysauce').dispatchEvent(pointer('pointerenter', 'mouse'));
+  it('shows the open item, until it closes', () => {
+    const { active, toggle } = page();
+    toggle('crazysauce', true);
     expect(active.mode).toBe(Mode.Crazysauce);
-    link('crazysauce').dispatchEvent(pointer('pointerleave', 'mouse'));
+    toggle('crazysauce', false);
     expect(active.mode).toBe(NONE);
   });
 
-  it('ignores touch hover, activating on press and lingering after release', () => {
-    const { active, link } = page();
-    const a = link('email');
-    a.dispatchEvent(pointer('pointerenter', 'touch'));
-    expect(active.mode).toBe(NONE);
-    a.dispatchEvent(pointer('pointerdown', 'touch'));
+  it('moves straight to the next item opened', () => {
+    const { active, toggle } = page();
+    toggle('crazysauce', true);
+    toggle('email', true);
+    toggle('crazysauce', false); // the browser closes the other
     expect(active.mode).toBe(Mode.Email);
-    a.dispatchEvent(pointer('pointerleave', 'touch'));
-    a.dispatchEvent(pointer('pointerup', 'touch'));
-    expect(active.mode).toBe(Mode.Email);
-    vi.advanceTimersByTime(TOUCH_LINGER_MS);
-    expect(active.mode).toBe(NONE);
   });
 
-  it('handles a cancelled touch like a release', () => {
-    const { active, link } = page();
-    link('travel-map').dispatchEvent(pointer('pointerdown', 'touch'));
-    link('travel-map').dispatchEvent(pointer('pointercancel', 'touch'));
-    vi.advanceTimersByTime(TOUCH_LINGER_MS);
-    expect(active.mode).toBe(NONE);
-  });
-
-  it('ignores a mouse press (hover already handled it)', () => {
-    const { active, link } = page();
-    link('health-learn').dispatchEvent(pointer('pointerdown', 'mouse'));
-    expect(active.mode).toBe(NONE);
-  });
-
-  it('activates on keyboard focus and clears on blur', () => {
-    const { active, link } = page();
-    const a = link('branch-and-merge');
-    a.focus();
-    expect(active.mode).toBe(Mode.BranchAndMerge);
-    a.blur();
-    expect(active.mode).toBe(NONE);
-  });
-
-  it('ignores focus from a click', () => {
-    const { active, link } = page();
-    const a = link('keef-le-beef');
-    vi.spyOn(a, 'matches').mockImplementation((sel) => sel !== ':focus-visible');
-    a.focus();
-    expect(active.mode).toBe(NONE);
+  it('shows an item that is open already', () => {
+    expect(page('travel-map').active.mode).toBe(Mode.TravelMap);
   });
 });

@@ -64,55 +64,79 @@ html, body {
   left: 10%;
 }
 
-a {
-  color: white;
+/* Each thing opens to a few words about it and a link; open, its effect plays
+   on the moon (src/input.ts). They share a name, so one is open at a time. */
+:root {
+  interpolate-size: allow-keywords;
+}
+summary {
+  display: block;
+  width: fit-content;
+  padding: 0 7px;
   color: rgba(255, 255, 255, 0.6);
-  text-decoration: none;
-  -webkit-transition: padding 300ms ease;
-  -moz-transition: padding 300ms ease;
-  -o-transition: padding 300ms ease;
-  transition: padding 300ms ease;
+  font-size: 34px;
+  line-height: 1.4;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 300ms ease;
 }
-a h3 {
-  -webkit-transition: all 300ms ease;
-  -moz-transition: all 300ms ease;
-  -o-transition: all 300ms ease;
-  transition: all 300ms ease;
+summary::-webkit-details-marker {
+  display: none;
 }
-a:hover, a:focus-visible, a:active {
+summary:hover, summary:focus-visible, [open] > summary {
   color: white;
 }
-a:hover h3, a:focus-visible h3, a:active h3 {
-  padding-left: 10px;
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 300ms ease,
+    content-visibility 300ms allow-discrete;
 }
-a h1, a h3 {
-  display: inline;
+details[open]::details-content {
+  height: auto;
+}
+details p {
+  max-width: 24em;
+  margin: 0;
+  padding: 2px 7px 14px;
+  font-size: 18px;
+  line-height: 1.4;
+}
+details a {
+  color: white;
+  white-space: nowrap;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+[data-fx='email'] {
+  margin-top: 16px;
 }
 
 h1 {
   margin: 0;
   font-weight: 100;
-  font-size: 120px;
+  font-size: 96px;
 }
 
 h3 {
-  border-left: 0;
-  margin: 0 0 0 7px;
-  font-size: 49px;
+  display: inline;
+  margin: 0;
+  font-size: inherit;
   font-weight: 400;
 }
 
-p {
-  margin: 20px 0 0 11px;
-}
-
-a:focus-visible {
-  outline: none;
+summary:focus-visible, a:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bgcover.loaded {
     animation-duration: 600ms;
+  }
+  summary, details::details-content {
+    transition: none;
   }
 }
 
@@ -126,8 +150,33 @@ a:focus-visible {
     font-size: 70px;
   }
 
-    h3 {
-    margin: 0 0 0 4px;
-    font-size: 28px;
+  summary {
+    padding-left: 4px;
+    font-size: 24px;
+  }
+  details p {
+    padding-left: 4px;
+    font-size: 16px;
+  }
+}
+
+/* Phones lay the page out at twice their width (index.html), so everything is
+   shown at half these sizes. */
+@media (max-aspect-ratio: 3/4) {
+  .center {
+    top: 5%;
+    left: 8%;
+    width: 84%;
+  }
+  h1 {
+    font-size: 88px;
+  }
+  summary {
+    font-size: 36px;
+    line-height: 1.6;
+  }
+  details p {
+    padding-bottom: 12px;
+    font-size: 29px;
   }
 }
