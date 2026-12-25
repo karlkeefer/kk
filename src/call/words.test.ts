@@ -22,11 +22,15 @@ describe('Transcript', () => {
     expect(t.lines).toEqual([]);
   });
 
-  it('joins text that arrives in pieces, even inside a word', () => {
+  it('puts the space between sentences that arrive one by one', () => {
     const t = new Transcript();
-    for (const piece of ['I make sh', 'ort', ' films', '.']) t.add('karl', piece);
-    t.tick(5, true);
-    expect(text(t)).toEqual(['I make short films.']);
+    t.add('karl', 'Oh nice.');
+    t.add('karl', 'I like it.');
+    t.tick(1, true); // caught up with what has arrived
+    t.add('karl', ' Do you? ');
+    t.add('karl', '');
+    t.tick(1, true);
+    expect(text(t)).toEqual(['Oh nice. I like it. Do you?']);
   });
 
   it('breaks lines between words and keeps the last few', () => {

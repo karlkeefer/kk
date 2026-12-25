@@ -41,6 +41,24 @@ describe('Player', () => {
   });
 });
 
+it('Player turns down and back up over a moment, without a gap', () => {
+  const p = new Player(RATE);
+  p.push(new Int16Array(RATE).fill(16384));
+  const pull = () => {
+    const out = new Float32Array(RATE / 10);
+    p.pull(out);
+    return out;
+  };
+  expect(pull().every((s) => s === 0.5)).toBe(true);
+  p.down = true;
+  const falling = pull();
+  expect(falling.every((s, i) => s > 0 && (i === 0 || s <= falling[i - 1]!))).toBe(true);
+  expect(falling[0]).toBeGreaterThan(0.49);
+  expect(pull().every((s) => Math.abs(s - 0.1) < 1e-6)).toBe(true);
+  p.down = false;
+  expect(pull().at(-1)).toBeCloseTo(0.5);
+});
+
 it('toPCM clips what is too loud', () => {
   expect([...toPCM([0, 0.5, 1.5, -1.5])]).toEqual([0, 16384, 32767, -32768]);
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Call, type CallHost, type CallSocket, type ServerEvent, SILENCE_MS } from './call.ts';
+import { Call, type CallHost, type CallSocket, HOLD_MS, type ServerEvent, SILENCE_MS } from './call.ts';
 import { type CallSound, RING_MS, type SoundEvents } from './sound.ts';
 
 function setup(open?: CallHost['open']) {
@@ -8,6 +8,7 @@ function setup(open?: CallHost['open']) {
     play: vi.fn(),
     clear: vi.fn(),
     pause: vi.fn(),
+    down: vi.fn(),
     ring: vi.fn(),
     busy: vi.fn(),
     voice: vi.fn(() => ({ level: 0.1, dark: 0.5 })),
@@ -115,7 +116,11 @@ describe('Call', () => {
     t.event({ type: 'speaking', id: 1 });
     t.audio();
     t.event({ type: 'hearing' });
+    expect(t.sound.down.mock.lastCall).toEqual([true]);
+    expect(t.call.voice()).not.toBeNull();
+    vi.advanceTimersByTime(HOLD_MS);
     expect(t.sound.pause.mock.lastCall).toEqual([true]);
+    expect(t.call.voice()).toBeNull();
     t.event({ type: 'heard', text: 'Wait' });
     expect(t.sound.clear).toHaveBeenCalledOnce();
     expect(t.host.interrupted).toHaveBeenCalledOnce();
@@ -134,6 +139,16 @@ describe('Call', () => {
     t.event({ type: 'text', id: 1, text: 'Hey' });
     t.event({ type: 'speaking', id: 1 });
     expect(t.host.interrupted).not.toHaveBeenCalled();
+  });
+
+  it('stays down until everything said has come back as words', async () => {
+    const t = await answered();
+    t.event({ type: 'hearing' });
+    t.event({ type: 'hearing' });
+    t.event({ type: 'heard', text: '' });
+    expect(t.sound.down.mock.lastCall).toEqual([true]);
+    t.event({ type: 'heard', text: '' });
+    expect(t.sound.down.mock.lastCall).toEqual([false]);
   });
 
   it('lets a goodbye cut in on a reply, but not on one that was all sent', async () => {
@@ -160,7 +175,9 @@ describe('Call', () => {
     t.event({ type: 'hearing' });
     t.event({ type: 'heard', text: '' });
     expect(t.sound.clear).not.toHaveBeenCalled();
-    expect(t.sound.pause.mock.lastCall).toEqual([false]);
+    expect(t.sound.down.mock.calls).toEqual([[true], [false]]);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(t.sound.pause.mock.lastCall).toEqual([false]); // it was never held
   });
 
   it('says a reply is said once all its audio has arrived and played', async () => {
