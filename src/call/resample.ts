@@ -35,15 +35,24 @@ export class Down {
   }
 }
 
+/** How loud speech is while turned down, and how long the change takes. */
+const DOWN = 0.2;
+const FADE_SECONDS = 0.06;
+
 /** Holds speech until it's played, and draws it out at the card's rate. */
 export class Player {
   paused = false;
+  /** Quieter, while the visitor may be speaking. */
+  down = false;
+  private gain = 1;
+  private readonly fade: number;
   private chunks: Int16Array[] = [];
   private at = 0; // in the first chunk, in samples, with a fraction
   private readonly step: number;
 
   constructor(to: number, from = RATE) {
     this.step = from / to;
+    this.fade = (1 - DOWN) / (FADE_SECONDS * to);
   }
 
   push(pcm: Int16Array): void {
@@ -66,10 +75,11 @@ export class Player {
     for (let i = 0; i < out.length; i++) {
       const chunk = this.chunks[0];
       if (!chunk) break;
+      this.gain = this.down ? Math.max(DOWN, this.gain - this.fade) : Math.min(1, this.gain + this.fade);
       const n = Math.floor(this.at);
       const a = chunk[n]!;
       const b = chunk[n + 1] ?? this.chunks[1]?.[0] ?? a;
-      out[i] = (a + (b - a) * (this.at - n)) / 32768;
+      out[i] = (this.gain * (a + (b - a) * (this.at - n))) / 32768;
       this.at += this.step;
       for (let c = this.chunks[0]; c && this.at >= c.length; c = this.chunks[0]) {
         this.at -= c.length;
@@ -77,6 +87,8 @@ export class Player {
       }
     }
     if (this.empty) this.at = 0;
+    // Nothing is playing for it to fade.
+    if (this.empty) this.gain = this.down ? DOWN : 1;
   }
 }
 

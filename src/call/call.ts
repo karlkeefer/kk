@@ -54,6 +54,8 @@ export interface CallHost {
 /** Microphone audio waiting on a slow link past this (1.5 s) is dropped. */
 const BACKED_UP = 72000;
 export const SILENCE_MS = 8000;
+/** Speech is only turned down at first when something is heard, as it may be a noise: a cough, or his own voice in the room. */
+export const HOLD_MS = 3000;
 
 export class Call {
   private sound: CallSound | null = null;
@@ -64,6 +66,8 @@ export class Call {
   private answered = false;
   /** Things being said that haven't come back as words yet. */
   private hearing = 0;
+  private hold: ReturnType<typeof setTimeout> | undefined;
+  private held = false;
   private heardAny = false;
   /** Replies: whose audio is arriving, the newest seen, and the last stopped. */
   private speaking = 0;
@@ -113,6 +117,7 @@ export class Call {
     if (this.over) return;
     this.over = true;
     this.timers.forEach(clearTimeout);
+    clearTimeout(this.hold);
     this.socket?.close();
     if (reason === 'busy' || reason === 'limit') this.sound?.busy();
     else this.sound?.close();
@@ -126,7 +131,7 @@ export class Call {
 
   /** What's playing now, for the mouth; null while nothing is. */
   voice(): ReturnType<CallSound['voice']> | null {
-    return this.playing && this.answered && !this.hearing ? (this.sound?.voice() ?? null) : null;
+    return this.playing && this.answered && !this.held ? (this.sound?.voice() ?? null) : null;
   }
 
   wake(): void {
@@ -140,7 +145,7 @@ export class Call {
   private pickUp(): void {
     if (this.answered || !this.ready || !this.rung) return;
     this.answered = true;
-    if (!this.hearing) this.sound?.pause(false);
+    this.sound?.pause(false);
     this.host.answered();
     this.after(SILENCE_MS, () => {
       if (!this.heardAny && !this.hearing) this.host.silence();
@@ -150,6 +155,12 @@ export class Call {
   private sendMic(pcm: ArrayBuffer): void {
     const s = this.socket;
     if (this.answered && s?.readyState === 1 && s.bufferedAmount < BACKED_UP) s.send(pcm);
+  }
+
+  /** Hold what's playing, or go on with it. */
+  private keep(held: boolean): void {
+    this.held = held;
+    this.sound?.pause(held);
   }
 
   /** Drop the reply being said, and the rest of it. */
@@ -175,9 +186,10 @@ export class Call {
         this.ready = true;
         return this.pickUp();
       case 'hearing':
-        // Speech holds until it's known whether that was words or a noise.
-        this.hearing++;
-        this.sound?.pause(true);
+        // Until it's known whether that was words or a noise.
+        if (this.hearing++) return;
+        this.sound?.down(true);
+        this.hold = setTimeout(() => this.keep(true), HOLD_MS);
         return;
       case 'heard':
         this.hearing = Math.max(0, this.hearing - 1);
@@ -186,7 +198,10 @@ export class Call {
           this.stop();
           this.host.words('visitor', ev.text);
         }
-        if (!this.hearing && this.answered) this.sound?.pause(false);
+        if (this.hearing) return;
+        clearTimeout(this.hold);
+        this.sound?.down(false);
+        this.keep(false);
         return;
       case 'speaking':
         // A goodbye cuts in on the reply before it, which then never ends.

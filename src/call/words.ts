@@ -22,7 +22,8 @@ export class Transcript {
   /** What a speaker said, or more of what Karl is saying. */
   add(who: Speaker, text: string): void {
     if (who === 'karl') {
-      this.pending += text.replace(/\s+/g, ' ');
+      // It comes a sentence or a few at a time, without the space between.
+      if (text.trim()) this.pending += `${text.trim().replace(/\s+/g, ' ')} `;
       return;
     }
     this.fresh = true;

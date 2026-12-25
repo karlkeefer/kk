@@ -112,8 +112,13 @@
     filter 600ms ease,
     opacity 600ms ease;
 }
-.call-words p[data-who='visitor'] {
+/* His come out of the phone, in its type and its colour; the visitor's are in
+   the page's own. */
+.call-words p[data-who='karl'] {
   color: #c9e07c;
+  font-family: 'VT323', monospace;
+  font-size: 1.3em;
+  line-height: 1;
 }
 .call-words p[data-age='0'] { opacity: 0.95; filter: blur(0.3px); }
 .call-words p[data-age='1'] { opacity: 0.68; filter: blur(1.6px); }

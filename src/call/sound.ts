@@ -19,6 +19,8 @@ export interface CallSound {
   clear(): void;
   /** Hold the speech, or go on with it. */
   pause(on: boolean): void;
+  /** Turn the speech down, or back up. */
+  down(on: boolean): void;
   /** One ring of a phone being called. */
   ring(): void;
   /** Give the microphone back, and close after the tone of a busy line. */
@@ -80,6 +82,7 @@ export async function openSound(on: SoundEvents): Promise<CallSound> {
     },
     clear: () => tell({ clear: true }),
     pause: (paused) => tell({ paused }),
+    down: (down) => tell({ down }),
     ring: () => {
       stopRing = tone(ctx, [440, 480], [0]);
     },

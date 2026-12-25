@@ -12,7 +12,7 @@ declare class AudioWorkletProcessor {
 declare function registerProcessor(name: string, ctor: new () => AudioWorkletProcessor): void;
 
 /** What the page tells it. */
-export type ToWorklet = { play: ArrayBuffer } | { clear: true } | { paused: boolean };
+export type ToWorklet = { play: ArrayBuffer } | { clear: true } | { paused: boolean } | { down: boolean };
 /** What it tells the page: microphone audio, or that all the speech it was given, in so many pieces, is played. */
 export type FromWorklet = { mic: ArrayBuffer } | { drained: number };
 
@@ -33,6 +33,7 @@ class CallAudio extends AudioWorkletProcessor {
         this.given++;
         this.player.push(new Int16Array(m.play));
       } else if ('clear' in m) this.player.clear();
+      else if ('down' in m) this.player.down = m.down;
       else this.player.paused = m.paused;
     };
   }
