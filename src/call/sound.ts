@@ -21,6 +21,8 @@ export interface CallSound {
   pause(on: boolean): void;
   /** One ring of a phone being called. */
   ring(): void;
+  /** Give the microphone back, and close after the tone of a busy line. */
+  busy(): void;
   /** The speech playing at this moment. */
   voice(): Voice;
   /** Start the sound again where the browser stopped it in the background. */
@@ -37,8 +39,9 @@ export async function openSound(on: SoundEvents): Promise<CallSound> {
   if (!media) throw new Error('this browser gives the page no microphone');
   const ctx = new AudioContext();
   let mic: MediaStream | undefined;
+  const release = () => mic?.getTracks().forEach((t) => t.stop());
   const close = () => {
-    mic?.getTracks().forEach((t) => t.stop());
+    release();
     if (ctx.state !== 'closed') void ctx.close();
   };
   let node: AudioWorkletNode;
@@ -62,6 +65,7 @@ export async function openSound(on: SoundEvents): Promise<CallSound> {
   const spectrum = new Float32Array(analyser.frequencyBinCount);
 
   let given = 0;
+  let stopRing = () => {};
   node.port.onmessage = (ev: MessageEvent<FromWorklet>) => {
     if ('mic' in ev.data) on.mic(ev.data.mic);
     else if (ev.data.drained === given) on.drained(); // else more is on its way there
@@ -76,7 +80,16 @@ export async function openSound(on: SoundEvents): Promise<CallSound> {
     },
     clear: () => tell({ clear: true }),
     pause: (paused) => tell({ paused }),
-    ring: () => ring(ctx),
+    ring: () => {
+      stopRing = tone(ctx, [440, 480], [0]);
+    },
+    busy: () => {
+      release();
+      node.disconnect();
+      stopRing();
+      tone(ctx, [480, 620], [0, 1, 2], 0.5);
+      setTimeout(close, BUSY_MS);
+    },
     voice: () => {
       analyser.getFloatTimeDomainData(samples);
       analyser.getFloatFrequencyData(spectrum);
@@ -89,21 +102,32 @@ export async function openSound(on: SoundEvents): Promise<CallSound> {
 
 export const RING_MS = 1300;
 
-/** The tone a caller hears while the other phone rings: 440 and 480 Hz. */
-function ring(ctx: AudioContext): void {
+/** How long a busy line sounds: three beeps. */
+export const BUSY_MS = 2700;
+
+/**
+ * A phone network's tone: two pitches together, for `length` seconds from each
+ * of `starts`. Returns how to stop it early.
+ */
+function tone(ctx: AudioContext, pitches: number[], starts: number[], length = RING_MS / 1000): () => void {
   const gain = ctx.createGain();
-  const start = ctx.currentTime + 0.05;
-  const end = start + RING_MS / 1000;
-  gain.gain.setValueAtTime(0, start);
-  gain.gain.linearRampToValueAtTime(0.09, start + 0.02);
-  gain.gain.setValueAtTime(0.09, end - 0.03);
-  gain.gain.linearRampToValueAtTime(0, end);
+  const first = ctx.currentTime + 0.05;
+  gain.gain.setValueAtTime(0, 0);
+  for (const start of starts) {
+    const from = first + start;
+    const to = from + length;
+    gain.gain.setValueAtTime(0, from);
+    gain.gain.linearRampToValueAtTime(0.09, from + 0.02);
+    gain.gain.setValueAtTime(0.09, to - 0.03);
+    gain.gain.linearRampToValueAtTime(0, to);
+  }
   gain.connect(ctx.destination);
-  for (const hz of [440, 480]) {
+  for (const hz of pitches) {
     const osc = ctx.createOscillator();
     osc.frequency.value = hz;
     osc.connect(gain);
-    osc.start(start);
-    osc.stop(end);
+    osc.start(first);
+    osc.stop(first + starts.at(-1)! + length);
   }
+  return () => gain.disconnect();
 }

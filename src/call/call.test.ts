@@ -9,6 +9,7 @@ function setup(open?: CallHost['open']) {
     clear: vi.fn(),
     pause: vi.fn(),
     ring: vi.fn(),
+    busy: vi.fn(),
     voice: vi.fn(() => ({ level: 0.1, dark: 0.5 })),
     wake: vi.fn(),
     close: vi.fn(),
@@ -170,6 +171,17 @@ describe('Call', () => {
     expect(t.host.ended).toHaveBeenCalledWith('time');
     expect(t.sound.close).toHaveBeenCalledOnce();
     expect(t.socket.close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['busy', 'limit'] as const)('sounds busy when the server says %s, until hushed', async (reason) => {
+    const t = setup();
+    await t.call.start();
+    t.event({ type: 'bye', reason });
+    expect(t.host.ended).toHaveBeenCalledWith(reason);
+    expect(t.sound.busy).toHaveBeenCalledOnce();
+    expect(t.sound.close).not.toHaveBeenCalled();
+    t.call.hush();
+    expect(t.sound.close).toHaveBeenCalledOnce();
   });
 
   it('ends when the link drops or the microphone goes', async () => {

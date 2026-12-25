@@ -54,6 +54,8 @@ export class PhoneWidget {
   private readonly blinks: Record<Mouth, Dots>;
 
   private call: Call | null = null;
+  /** The call before, which may still sound busy. */
+  private last: Call | null = null;
   private transcript = new Transcript();
   private mouth = new MouthTracker();
   private raf = 0;
@@ -113,6 +115,7 @@ export class PhoneWidget {
   private start(): void {
     if (this.call) return;
     clearTimeout(this.settle);
+    this.last?.hush();
     this.transcript = new Transcript();
     this.mouth = new MouthTracker();
     this.words.show([]);
@@ -171,6 +174,7 @@ export class PhoneWidget {
   }
 
   private ended(reason: EndReason): void {
+    this.last = this.call;
     this.call = null;
     cancelAnimationFrame(this.raf);
     void this.wakeLock?.release().catch(() => undefined);

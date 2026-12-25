@@ -114,8 +114,14 @@ export class Call {
     this.over = true;
     this.timers.forEach(clearTimeout);
     this.socket?.close();
-    this.sound?.close();
+    if (reason === 'busy' || reason === 'limit') this.sound?.busy();
+    else this.sound?.close();
     this.host.ended(reason);
+  }
+
+  /** Cut the busy tone short. */
+  hush(): void {
+    if (this.over) this.sound?.close();
   }
 
   /** What's playing now, for the mouth; null while nothing is. */
