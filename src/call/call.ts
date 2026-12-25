@@ -18,7 +18,7 @@ export type ServerEvent =
   | { type: 'hearing' }
   /** What they said: empty for a noise. With words, the reply being said has stopped. */
   | { type: 'heard'; text: string; error?: boolean }
-  /** The audio that follows is this reply's. Ids only go up. */
+  /** The audio that follows is this reply's. Ids only go up. It cuts in on one without its `spoken`. */
   | { type: 'speaking'; id: number }
   /** More of a reply's words. */
   | { type: 'text'; id: number; text: string }
@@ -152,6 +152,14 @@ export class Call {
     if (this.answered && s?.readyState === 1 && s.bufferedAmount < BACKED_UP) s.send(pcm);
   }
 
+  /** Drop the reply being said, and the rest of it. */
+  private stop(): void {
+    this.stopped = this.newest;
+    this.playing = false;
+    this.sound?.clear();
+    this.host.interrupted();
+  }
+
   private message(data: string | ArrayBuffer): void {
     if (this.over) return;
     if (typeof data !== 'string') {
@@ -175,15 +183,14 @@ export class Call {
         this.hearing = Math.max(0, this.hearing - 1);
         if (ev.text) {
           this.heardAny = true;
-          this.stopped = this.newest;
-          this.playing = false;
-          this.sound?.clear();
-          this.host.interrupted();
+          this.stop();
           this.host.words('visitor', ev.text);
         }
         if (!this.hearing && this.answered) this.sound?.pause(false);
         return;
       case 'speaking':
+        // A goodbye cuts in on the reply before it, which then never ends.
+        if (!this.sent && this.newest > this.stopped) this.stop();
         this.speaking = ev.id;
         this.sent = false;
         this.newest = Math.max(this.newest, ev.id);
