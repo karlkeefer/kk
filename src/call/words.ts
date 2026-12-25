@@ -122,6 +122,8 @@ function split(text: string): string[] {
 export class WordsView {
   readonly el = document.createElement('div');
   private readonly shown = new Map<Line, HTMLElement>();
+  /** What each line shows: its firm words, then the rest. */
+  private readonly drawn = new WeakMap<HTMLElement, string>();
 
   constructor() {
     this.el.className = 'call-words';
@@ -139,11 +141,14 @@ export class WordsView {
         p = document.createElement('p');
         p.dataset['who'] = line.who;
         this.shown.set(line, p);
-        this.el.append(p);
       }
-      if (p.textContent !== line.text + (line.rest ?? '')) {
+      // A line pushed out by what's being said comes back in its place.
+      if (this.el.children[i] !== p) this.el.insertBefore(p, this.el.children[i] ?? null);
+      const rest = line.rest ?? '';
+      if (this.drawn.get(p) !== `${line.text}\n${rest}`) {
+        this.drawn.set(p, `${line.text}\n${rest}`);
         p.textContent = line.text;
-        if (line.rest) p.append(Object.assign(document.createElement('span'), { className: 'rest', textContent: line.rest }));
+        if (rest) p.append(Object.assign(document.createElement('span'), { className: 'rest', textContent: rest }));
       }
       p.dataset['age'] = String(lines.length - 1 - i);
     });
