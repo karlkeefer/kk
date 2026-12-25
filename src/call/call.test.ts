@@ -129,6 +129,23 @@ describe('Call', () => {
     expect(t.sound.play).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a goodbye cut in on a reply, but not on one that was all sent', async () => {
+    const t = await answered();
+    t.event({ type: 'speaking', id: 1 });
+    t.audio();
+    t.event({ type: 'spoken', id: 1 });
+    t.event({ type: 'speaking', id: 2 });
+    expect(t.sound.clear).not.toHaveBeenCalled();
+    t.audio();
+    t.event({ type: 'speaking', id: 3 });
+    expect(t.sound.clear).toHaveBeenCalledOnce();
+    expect(t.host.interrupted).toHaveBeenCalledOnce();
+    t.event({ type: 'text', id: 3, text: "I've gotta run." });
+    expect(t.host.words).toHaveBeenLastCalledWith('karl', "I've gotta run.");
+    t.audio();
+    expect(t.sound.play).toHaveBeenCalledTimes(3);
+  });
+
   it('goes on after a noise that was no words', async () => {
     const t = await answered();
     t.event({ type: 'speaking', id: 1 });
