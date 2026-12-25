@@ -190,7 +190,7 @@ export class Call {
         return;
       case 'speaking':
         // A goodbye cuts in on the reply before it, which then never ends.
-        if (!this.sent && this.newest > this.stopped) this.stop();
+        if (!this.sent && this.newest > this.stopped && ev.id > this.newest) this.stop();
         this.speaking = ev.id;
         this.sent = false;
         this.newest = Math.max(this.newest, ev.id);

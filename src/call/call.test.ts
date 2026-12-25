@@ -129,6 +129,13 @@ describe('Call', () => {
     expect(t.sound.play).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a reply's words if they come before its sound", async () => {
+    const t = await answered();
+    t.event({ type: 'text', id: 1, text: 'Hey' });
+    t.event({ type: 'speaking', id: 1 });
+    expect(t.host.interrupted).not.toHaveBeenCalled();
+  });
+
   it('lets a goodbye cut in on a reply, but not on one that was all sent', async () => {
     const t = await answered();
     t.event({ type: 'speaking', id: 1 });
