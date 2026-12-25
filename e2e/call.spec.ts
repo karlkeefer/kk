@@ -42,8 +42,8 @@ test('calls AI Karl, shows what is said, and hangs up', async ({ page }) => {
     });
     ws.onClose(() => (closed = true));
     ws.send(JSON.stringify({ type: 'ready', seconds: 180 }));
-    ws.send(JSON.stringify({ type: 'text', id: 1, text: "Hey, what's up?" }));
     ws.send(JSON.stringify({ type: 'speaking', id: 1 }));
+    ws.send(JSON.stringify({ type: 'text', id: 1, text: "Hey, what's up?" }));
     ws.send(tone());
     ws.send(JSON.stringify({ type: 'spoken', id: 1 }));
   });
